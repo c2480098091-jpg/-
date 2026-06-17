@@ -1,0 +1,88 @@
+<view class="container">
+  <!-- 用户信息 -->
+  <view class="user-header" wx:if="{{userInfo}}">
+    <image class="avatar" src="{{userInfo.avatar || '/images/n1.png'}}" mode="aspectFill"></image>
+    <view class="user-info">
+      <text class="nickname">{{userInfo.nickname || '用户'}}</text>
+      <view class="user-meta">
+        <text class="points">{{userInfo.points || 0}} 积分</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 未登录 -->
+  <view class="login-tip" wx:if="{{!userInfo}}">
+    <text>登录后查看更多功能</text>
+    <button class="btn-login" bindtap="onLogin">立即登录</button>
+  </view>
+
+  <!-- 统计信息 -->
+  <view class="stats-card" wx:if="{{stats}}">
+    <view class="stat-item">
+      <text class="stat-value">{{stats.collection_count || 0}}</text>
+      <text class="stat-label">收藏</text>
+    </view>
+    <view class="stat-item">
+      <text class="stat-value">{{stats.history_count || 0}}</text>
+      <text class="stat-label">浏览</text>
+    </view>
+    <view class="stat-item">
+      <text class="stat-value">{{stats.achievement_count || 0}}</text>
+      <text class="stat-label">成就</text>
+    </view>
+    <view class="stat-item">
+      <text class="stat-value">{{userInfo.collected_species || 0}}</text>
+      <text class="stat-label">收集</text>
+    </view>
+  </view>
+
+  <!-- 功能列表 -->
+  <view class="menu-list">
+    <view class="menu-item" bindtap="onNavTo" data-url="/pages/mine/collection">
+      <view class="menu-left">
+        <text class="icon">⭐</text>
+        <text>我的收藏</text>
+      </view>
+      <text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="onNavTo" data-url="/pages/mine/history">
+      <view class="menu-left">
+        <text class="icon">📜</text>
+        <text>浏览历史</text>
+      </view>
+      <text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="onNavTo" data-url="/pages/mine/achievements">
+      <view class="menu-left">
+        <text class="icon">🏆</text>
+        <text>我的成就</text>
+      </view>
+      <text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="onNavTo" data-url="/pages/mine/leaderboard">
+      <view class="menu-left">
+        <text class="icon">📊</text>
+        <text>积分排行</text>
+      </view>
+      <text class="arrow">›</text>
+    </view>
+  </view>
+
+  <!-- 关于 -->
+  <view class="menu-list">
+    <view class="menu-item" bindtap="onAbout">
+      <view class="menu-left">
+        <text class="icon">ℹ️</text>
+        <text>关于我们</text>
+      </view>
+      <text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="onFeedback">
+      <view class="menu-left">
+        <text class="icon">📝</text>
+        <text>意见反馈</text>
+      </view>
+      <text class="arrow">›</text>
+    </view>
+  </view>
+</view>

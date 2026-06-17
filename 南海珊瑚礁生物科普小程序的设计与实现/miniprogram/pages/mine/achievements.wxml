@@ -1,0 +1,45 @@
+<view class="container">
+  <!-- 标题 -->
+  <view class="header">
+    <text class="title">🏆 我的成就</text>
+    <text class="stats">已解锁 {{achievedCount}}/{{totalCount}} 个成就</text>
+  </view>
+
+  <!-- 已获得成就 -->
+  <view class="section" wx:if="{{achieved.length > 0}}">
+    <text class="section-title">✅ 已获得成就</text>
+    <view class="achievement-grid">
+      <view class="achievement-item obtained" wx:for="{{achieved}}" wx:key="id">
+        <image src="{{item.image}}" mode="aspectFill" class="achievement-image"></image>
+        <view class="achievement-info">
+          <text class="achievement-icon">{{item.icon}}</text>
+          <text class="achievement-name">{{item.name}}</text>
+          <text class="achievement-desc">{{item.description}}</text>
+          <text class="achievement-time">{{item.achieved_at}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 未获得成就 -->
+  <view class="section" wx:if="{{remaining.length > 0}}">
+    <text class="section-title">🔒 未解锁成就</text>
+    <view class="achievement-grid">
+      <view class="achievement-item locked" wx:for="{{remaining}}" wx:key="id">
+        <image src="{{item.image}}" mode="aspectFill" class="achievement-image grayscale"></image>
+        <view class="achievement-info">
+          <text class="achievement-icon">🔒</text>
+          <text class="achievement-name">{{item.name}}</text>
+          <text class="achievement-desc">{{item.description}}</text>
+          <text class="achievement-target">目标: {{item.target}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 空状态 -->
+  <view class="empty" wx:if="{{!loading && achieved.length === 0 && remaining.length === 0}}">
+    <text class="icon">🏆</text>
+    <text class="text">还没有成就，快去探索吧！</text>
+  </view>
+</view>

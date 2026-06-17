@@ -1,0 +1,2309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>龟龟潜海记 Shelldiver</title>
+<style>
+/* RESET & BASE */
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#0a0a1a;font-family:'Courier New',monospace}
+canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;cursor:crosshair}
+#gameCanvas{width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<script>
+// ============================================================
+// SHELLDIVER - 龟龟潜海记
+// Complete HTML5 Canvas Game
+// ============================================================
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// --- CONSTANTS ---
+const PIXEL = 2;
+const GRAVITY = 0.02;
+const WATER_SURFACE_Y = 120;
+const MAX_DEPTH_PX = 10000;
+
+// --- GAME STATE ---
+let W, H;
+let gameState = 'TITLE'; // TITLE, DIVING, SHOP, TRANSITION
+let transitionAlpha = 0;
+let transitionTarget = '';
+let frameCount = 0;
+let deltaTime = 16;
+let lastTime = 0;
+let screenShake = 0;
+let screenShakeX = 0;
+let screenShakeY = 0;
+
+// --- CAMERA ---
+const camera = { x: 0, y: 0, targetX: 0, targetY: 0 };
+
+// --- INPUT ---
+const keys = {};
+let mouseX = 0, mouseY = 0, mouseDown = false, mouseClicked = false;
+let spacePressed = false;
+
+// --- AUDIO CONTEXT ---
+let audioCtx = null;
+let masterGain = null;
+let musicPlaying = false;
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.3;
+  masterGain.connect(audioCtx.destination);
+}
+
+function playSound(type) {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(masterGain);
+  const now = audioCtx.currentTime;
+  switch(type) {
+    case 'bubble':
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(600 + Math.random()*400, now);
+      osc.frequency.exponentialRampToValueAtTime(1200, now+0.08);
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now+0.15);
+      osc.start(now); osc.stop(now+0.15);
+      break;
+    case 'capture':
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523, now);
+      osc.frequency.setValueAtTime(659, now+0.06);
+      osc.frequency.setValueAtTime(784, now+0.12);
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now+0.25);
+      osc.start(now); osc.stop(now+0.25);
+      break;
+    case 'coin':
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(988, now);
+      osc.frequency.setValueAtTime(1319, now+0.05);
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now+0.15);
+      osc.start(now); osc.stop(now+0.15);
+      break;
+    case 'explosion':
+      const buf = audioCtx.createBuffer(1, audioCtx.sampleRate*0.3, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for(let i=0;i<data.length;i++) data[i]=(Math.random()*2-1)*Math.pow(1-i/data.length,2);
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      const g2 = audioCtx.createGain();
+      g2.gain.setValueAtTime(0.3, now);
+      g2.gain.exponentialRampToValueAtTime(0.001, now+0.3);
+      src.connect(g2); g2.connect(masterGain);
+      src.start(now);
+      return;
+    case 'splash':
+      const buf2 = audioCtx.createBuffer(1, audioCtx.sampleRate*0.2, audioCtx.sampleRate);
+      const d2 = buf2.getChannelData(0);
+      for(let i=0;i<d2.length;i++) d2[i]=(Math.random()*2-1)*Math.pow(1-i/d2.length,1.5)*0.5;
+      const src2 = audioCtx.createBufferSource();
+      src2.buffer = buf2;
+      const g3 = audioCtx.createGain();
+      g3.gain.value = 0.2;
+      src2.connect(g3); g3.connect(masterGain);
+      src2.start(now);
+      return;
+    case 'upgrade':
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now+0.15);
+      osc.frequency.exponentialRampToValueAtTime(1760, now+0.3);
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now+0.4);
+      osc.start(now); osc.stop(now+0.4);
+      break;
+    case 'hurt':
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(200, now);
+      osc.frequency.exponentialRampToValueAtTime(80, now+0.2);
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now+0.25);
+      osc.start(now); osc.stop(now+0.25);
+      break;
+  }
+}
+
+function startMusic() {
+  if (!audioCtx || musicPlaying) return;
+  musicPlaying = true;
+  function playNote() {
+    if (!musicPlaying) return;
+    const notes = [262, 294, 330, 349, 392, 440, 494, 523];
+    const pentatonic = [262, 294, 330, 392, 440, 523, 587, 659];
+    const scale = gameState === 'DIVING' ? pentatonic : notes;
+    const freq = scale[Math.floor(Math.random()*scale.length)];
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq * (gameState === 'DIVING' ? 0.5 : 1);
+    gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 1.5);
+    osc.connect(gain); gain.connect(masterGain);
+    osc.start(); osc.stop(audioCtx.currentTime + 1.5);
+    setTimeout(playNote, 800 + Math.random()*1200);
+  }
+  playNote();
+}
+
+// --- SAVE/LOAD ---
+const defaultSave = {
+  coins: 0,
+  crystals: 0,
+  upgrades: { oxygen: 0, speed: 0, bubbleGun: 0, shopSize: 0, depthUnlock: 0 },
+  skills: { doubleCatch: 0, oxygenRegen: 0, bubblePierce: 0, magnetField: 0, jellyRadar: 0, critBubble: 0, depthArmor: 0, goldenTouch: 0 },
+  totalEarned: 0,
+  totalCaught: 0
+};
+let save = {...defaultSave, upgrades: {...defaultSave.upgrades}, skills: {...defaultSave.skills}};
+
+function saveGame() {
+  localStorage.setItem('shelldiver_save', JSON.stringify(save));
+}
+function loadGame() {
+  const s = localStorage.getItem('shelldiver_save');
+  if (s) {
+    const parsed = JSON.parse(s);
+    save = {...defaultSave, ...parsed, upgrades: {...defaultSave.upgrades, ...parsed.upgrades}, skills: {...defaultSave.skills, ...(parsed.skills||{})}};
+  }
+}
+
+// --- PLAYER ---
+const player = {
+  x: 400, y: 80, vx: 0, vy: 0,
+  oxygen: 100, maxOxygen: 100,
+  inventory: { common: 0, swift: 0, electric: 0, armored: 0, phantom: 0, mutant: 0, toxic: 0, abyssal: 0, golden: 0, king: 0, rainbow: 0 },
+  maxInventory: 20,
+  facingRight: true,
+  swimAnim: 0,
+  fireTimer: 0,
+  invulnTimer: 0
+};
+
+function getMaxOxygen() { return 100 + save.upgrades.oxygen * 20; }
+function getSwimSpeed() { return 1.6 + save.upgrades.speed * 0.3; }
+function getFireRate() { return 40 - save.upgrades.bubbleGun * 4; }
+function getBubbleSize() { return 7 + save.upgrades.bubbleGun * 1.5; }
+function getMaxInventory() { return 20 + save.upgrades.shopSize * 10; }
+function getMaxDepth() { return [100, 400, 700, 1000][Math.min(save.upgrades.depthUnlock, 3)]; }
+function getMaxDepthPx() { return getMaxDepth() * 10 + WATER_SURFACE_Y; }
+function getInventoryCount() {
+  let c = 0;
+  for (const k in player.inventory) c += player.inventory[k];
+  return c;
+}
+
+// --- ENTITIES ---
+let bubbles = [];
+let jellyfish = [];
+let resources = [];
+let particles = [];
+let floatingTexts = [];
+let decorations = [];
+let ambientBubbles = [];
+let rockWalls = []; // solid rock obstacles for collision
+
+// --- MAP BOUNDS ---
+const MAP_LEFT = -200;
+const MAP_RIGHT = 2800;
+const MAP_TOP = WATER_SURFACE_Y;
+
+// --- ROCK OBSTACLE GENERATION ---
+function generateRockWalls() {
+  rockWalls = [];
+  const depthPx = getMaxDepthPx();
+  const mapW = MAP_RIGHT - MAP_LEFT;
+
+  // ====== EDGE WALLS ======
+  const wallThickness = 60;
+  const segH = 80;
+  // Left wall
+  for (let y = MAP_TOP; y < depthPx; y += segH) {
+    const jitter = Math.sin(y * 0.007) * 15;
+    rockWalls.push({
+      x: MAP_LEFT - wallThickness / 2 + jitter,
+      y: y + segH / 2,
+      w: wallThickness + 20 + Math.sin(y * 0.013) * 10,
+      h: segH + 4,
+      edge: true
+    });
+  }
+  // Right wall
+  for (let y = MAP_TOP; y < depthPx; y += segH) {
+    const jitter = Math.sin(y * 0.009 + 2) * 15;
+    rockWalls.push({
+      x: MAP_RIGHT + wallThickness / 2 + jitter,
+      y: y + segH / 2,
+      w: wallThickness + 20 + Math.sin(y * 0.011 + 1) * 10,
+      h: segH + 4,
+      edge: true
+    });
+  }
+  // Bottom wall
+  for (let x = MAP_LEFT; x < MAP_RIGHT; x += 100) {
+    rockWalls.push({
+      x: x + 50,
+      y: depthPx + 30,
+      w: 110,
+      h: 60,
+      edge: true
+    });
+  }
+
+  // ====== INTERIOR MAZE-LIKE OBSTACLES ======
+  // Seeded RNG for consistent layout
+  let seed = 12345;
+  function seededRandom() {
+    seed = (seed * 16807 + 0) % 2147483647;
+    return (seed - 1) / 2147483646;
+  }
+
+  // Horizontal shelves / ledges at various depths
+  const shelfDepths = [250, 500, 800, 1200, 1800, 2500, 3200, 4000, 5000, 6000, 7000, 8000, 9000];
+  for (const sy of shelfDepths) {
+    const worldY = MAP_TOP + sy;
+    if (worldY > depthPx - 100) continue;
+    // 2-4 rock segments per shelf, leaving gaps to pass through
+    const numSegments = 2 + Math.floor(seededRandom() * 3);
+    const gapSize = 120 + seededRandom() * 80; // gap width for turtle to swim through
+    const gapPos = MAP_LEFT + 200 + seededRandom() * (mapW - 400 - gapSize);
+
+    // Place segments across the width, skipping the gap
+    let cx = MAP_LEFT + 100;
+    for (let s = 0; s < numSegments; s++) {
+      const segW = 150 + seededRandom() * 250;
+      const segX = cx + segW / 2;
+      const segY = worldY + (seededRandom() - 0.5) * 30;
+      // Skip if overlapping with gap
+      const segLeft = segX - segW / 2;
+      const segRight = segX + segW / 2;
+      const gapLeft = gapPos;
+      const gapRight = gapPos + gapSize;
+      if (segRight > gapLeft && segLeft < gapRight) {
+        // Split around gap
+        if (segLeft < gapLeft - 40) {
+          rockWalls.push({ x: (segLeft + gapLeft) / 2 - 20, y: segY, w: gapLeft - segLeft - 40, h: 30 + seededRandom() * 20, edge: false });
+        }
+        if (segRight > gapRight + 40) {
+          rockWalls.push({ x: (gapRight + segRight) / 2 + 20, y: segY, w: segRight - gapRight - 40, h: 30 + seededRandom() * 20, edge: false });
+        }
+      } else {
+        if (segX > MAP_LEFT + 80 && segX < MAP_RIGHT - 80) {
+          rockWalls.push({ x: segX, y: segY, w: segW, h: 30 + seededRandom() * 20, edge: false });
+        }
+      }
+      cx += segW + 60 + seededRandom() * 100;
+      if (cx > MAP_RIGHT - 100) break;
+    }
+  }
+
+  // Vertical pillars scattered around
+  const pillarCount = Math.floor((depthPx - MAP_TOP) / 400);
+  for (let i = 0; i < pillarCount; i++) {
+    const px = MAP_LEFT + 200 + seededRandom() * (mapW - 400);
+    const py = MAP_TOP + 200 + seededRandom() * (depthPx - MAP_TOP - 400);
+    const pw = 30 + seededRandom() * 25;
+    const ph = 100 + seededRandom() * 180;
+    rockWalls.push({ x: px, y: py, w: pw, h: ph, edge: false });
+  }
+
+  // Small boulder clusters
+  const clusterCount = Math.floor((depthPx - MAP_TOP) / 300);
+  for (let i = 0; i < clusterCount; i++) {
+    const cx2 = MAP_LEFT + 150 + seededRandom() * (mapW - 300);
+    const cy2 = MAP_TOP + 150 + seededRandom() * (depthPx - MAP_TOP - 300);
+    const count = 2 + Math.floor(seededRandom() * 3);
+    for (let j = 0; j < count; j++) {
+      const bx = cx2 + (seededRandom() - 0.5) * 80;
+      const by = cy2 + (seededRandom() - 0.5) * 60;
+      const bw = 30 + seededRandom() * 40;
+      const bh = 25 + seededRandom() * 30;
+      rockWalls.push({ x: bx, y: by, w: bw, h: bh, edge: false });
+    }
+  }
+}
+
+// --- ROCK-ENTITY COLLISION ---
+function resolveRockCollision(ex, ey, radius) {
+  // Returns { x, y, hit } - corrected position
+  let hitAny = false;
+  let rx = ex, ry = ey;
+  for (const rock of rockWalls) {
+    const halfW = rock.w / 2;
+    const halfH = rock.h / 2;
+    const closestX = Math.max(rock.x - halfW, Math.min(rx, rock.x + halfW));
+    const closestY = Math.max(rock.y - halfH, Math.min(ry, rock.y + halfH));
+    const dx = rx - closestX;
+    const dy = ry - closestY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < radius && dist > 0) {
+      const overlap = radius - dist;
+      rx += (dx / dist) * overlap;
+      ry += (dy / dist) * overlap;
+      hitAny = true;
+    } else if (dist === 0) {
+      // Inside the rock - push out via shortest edge
+      const pushL = (rx - (rock.x - halfW));
+      const pushR = ((rock.x + halfW) - rx);
+      const pushT = (ry - (rock.y - halfH));
+      const pushB = ((rock.y + halfH) - ry);
+      const minPush = Math.min(pushL, pushR, pushT, pushB);
+      if (minPush === pushL) rx = rock.x - halfW - radius;
+      else if (minPush === pushR) rx = rock.x + halfW + radius;
+      else if (minPush === pushT) ry = rock.y - halfH - radius;
+      else ry = rock.y + halfH + radius;
+      hitAny = true;
+    }
+  }
+  return { x: rx, y: ry, hit: hitAny };
+}
+
+// --- DRAW ROCK WALLS ---
+function drawRockWalls() {
+  for (const rock of rockWalls) {
+    const sx = rock.x - rock.w / 2 - camera.x;
+    const sy = rock.y - rock.h / 2 - camera.y;
+    // Culling
+    if (sx + rock.w < -50 || sx > W + 50 || sy + rock.h < -50 || sy > H + 50) continue;
+
+    const depth = (rock.y - WATER_SURFACE_Y) / 10;
+
+    ctx.save();
+    ctx.translate(sx + rock.w / 2, sy + rock.h / 2);
+
+    // Base rock color varies with depth
+    let baseH, baseS, baseL;
+    if (depth < 100) {
+      baseH = 25 + Math.sin(rock.x * 0.01) * 10;
+      baseS = 20; baseL = 32;
+    } else if (depth < 400) {
+      baseH = 220 + Math.sin(rock.x * 0.008) * 15;
+      baseS = 15; baseL = 25;
+    } else if (depth < 700) {
+      baseH = 270 + Math.sin(rock.x * 0.01) * 20;
+      baseS = 20; baseL = 20;
+    } else {
+      baseH = 280; baseS = 25; baseL = 12;
+    }
+
+    // Main rock body
+    ctx.fillStyle = `hsl(${baseH}, ${baseS}%, ${baseL}%)`;
+    // Rounded rock shape
+    const rw = rock.w / 2, rh = rock.h / 2;
+    ctx.beginPath();
+    ctx.moveTo(-rw + 6, -rh);
+    ctx.lineTo(rw - 6, -rh);
+    ctx.quadraticCurveTo(rw, -rh, rw, -rh + 6);
+    ctx.lineTo(rw, rh - 6);
+    ctx.quadraticCurveTo(rw, rh, rw - 6, rh);
+    ctx.lineTo(-rw + 6, rh);
+    ctx.quadraticCurveTo(-rw, rh, -rw, rh - 6);
+    ctx.lineTo(-rw, -rh + 6);
+    ctx.quadraticCurveTo(-rw, -rh, -rw + 6, -rh);
+    ctx.closePath();
+    ctx.fill();
+
+    // Darker edge / outline
+    ctx.strokeStyle = `hsl(${baseH}, ${baseS + 5}%, ${baseL - 8}%)`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Surface cracks / texture
+    ctx.strokeStyle = `hsl(${baseH}, ${baseS}%, ${baseL - 5}%)`;
+    ctx.lineWidth = 1;
+    const crackSeed = Math.floor(rock.x * 7 + rock.y * 13) % 100;
+    for (let c = 0; c < 2; c++) {
+      const cx1 = ((crackSeed + c * 37) % 50 - 25) * rw / 30;
+      const cy1 = ((crackSeed + c * 53) % 50 - 25) * rh / 30;
+      ctx.beginPath();
+      ctx.moveTo(cx1, cy1);
+      ctx.lineTo(cx1 + rw * 0.3, cy1 + rh * 0.2);
+      ctx.stroke();
+    }
+
+    // Top highlight
+    ctx.fillStyle = `hsla(${baseH}, ${baseS}%, ${baseL + 15}%, 0.15)`;
+    ctx.beginPath();
+    ctx.ellipse(0, -rh * 0.3, rw * 0.6, rh * 0.25, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Moss / growth on shallow rocks
+    if (depth < 300 && !rock.edge) {
+      ctx.fillStyle = `hsla(130, 40%, 25%, 0.4)`;
+      ctx.beginPath();
+      ctx.ellipse(-rw * 0.2, -rh + 3, rw * 0.4, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Bioluminescent veins on deep rocks
+    if (depth > 500) {
+      const glowAlpha = 0.2 + Math.sin(frameCount * 0.03 + rock.x * 0.05) * 0.15;
+      const glowColor = depth > 700 ? '#00ffcc' : '#8866ff';
+      ctx.strokeStyle = glowColor;
+      ctx.globalAlpha = glowAlpha;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-rw * 0.5, rh * 0.2);
+      ctx.quadraticCurveTo(0, -rh * 0.1, rw * 0.4, -rh * 0.3);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+  }
+}
+
+// --- JELLYFISH CONFIG ---
+const jellyTypes = {
+  common:    { color: '#44dd66', glow: '#22ff44', hp: 1, speed: 0.4, value: 10,   minDepth: 0,   maxDepth: 400,  size: 14, rarity: 0.40 },
+  swift:     { color: '#88ee44', glow: '#aaff22', hp: 1, speed: 0.9, value: 18,   minDepth: 0,   maxDepth: 600,  size: 11, rarity: 0.18 },
+  electric:  { color: '#4488ff', glow: '#22aaff', hp: 1, speed: 0.8, value: 30,   minDepth: 100, maxDepth: 700,  size: 16, rarity: 0.20 },
+  armored:   { color: '#88aacc', glow: '#aaccee', hp: 3, speed: 0.35,value: 50,   minDepth: 100, maxDepth: 800,  size: 20, rarity: 0.10 },
+  phantom:   { color: '#aaddff', glow: '#ccffff', hp: 1, speed: 0.7, value: 45,   minDepth: 200, maxDepth: 900,  size: 15, rarity: 0.12 },
+  mutant:    { color: '#bb44ff', glow: '#dd66ff', hp: 2, speed: 0.6, value: 60,   minDepth: 400, maxDepth: 1000, size: 18, rarity: 0.12 },
+  toxic:     { color: '#66ff00', glow: '#88ff44', hp: 2, speed: 0.5, value: 75,   minDepth: 400, maxDepth: 1000, size: 17, rarity: 0.08 },
+  abyssal:   { color: '#220044', glow: '#6600cc', hp: 3, speed: 0.7, value: 120,  minDepth: 700, maxDepth: 1000, size: 22, rarity: 0.06 },
+  golden:    { color: '#ffd700', glow: '#ffee44', hp: 1, speed: 1.2, value: 200,  minDepth: 300, maxDepth: 1000, size: 14, rarity: 0.04 },
+  explosive: { color: '#ff4444', glow: '#ff6622', hp: 1, speed: 1.0, value: 0,    minDepth: 400, maxDepth: 1000, size: 16, rarity: 0.06 },
+  king:      { color: '#ff00ff', glow: '#ff66ff', hp: 4, speed: 0.45,value: 300,  minDepth: 700, maxDepth: 1000, size: 28, rarity: 0.02 },
+  rainbow:   { color: '#ffffff', glow: '#ffaaff', hp: 1, speed: 1.5, value: 500,  minDepth: 0,   maxDepth: 1000, size: 20, rarity: 0.02 }
+};
+
+// --- UPGRADE CONFIG (basic upgrades) ---
+const upgradeConfig = [
+  { key: 'oxygen',      name: '氧气罐',     icon: '🫧', maxLv: 5, baseCost: 50,   mult: 2.2, desc: lv => `容量 +${(lv+1)*20}%` },
+  { key: 'speed',       name: '推进器',     icon: '🚀', maxLv: 5, baseCost: 80,   mult: 2.0, desc: lv => `速度 +${(lv+1)*15}%` },
+  { key: 'bubbleGun',   name: '泡泡枪',     icon: '🔫', maxLv: 5, baseCost: 60,   mult: 2.5, desc: lv => `射速/范围 ↑` },
+  { key: 'shopSize',    name: '背包容量',   icon: '🎒', maxLv: 5, baseCost: 200,  mult: 2.5, desc: lv => `容量 +${(lv+1)*10}` },
+  { key: 'depthUnlock', name: '深海通行证', icon: '🗝️', maxLv: 3, baseCost: 300,  mult: 4.0, desc: lv => `解锁 ${[400,700,1000][lv]}m` },
+];
+
+// --- SKILL TREE CONFIG ---
+// Skills have prerequisites (requires: {skillKey: minLv}) and cost crystals
+const skillTreeConfig = [
+  // Row 1 - Basic skills
+  { key: 'doubleCatch',  name: '双倍捕获',   icon: '🎯', maxLv: 3, baseCost: 5,   mult: 2.5, row: 0, col: 0,
+    desc: lv => `${(lv+1)*10}%概率双倍`, requires: {}, effect: '捕获水母时有概率获得双倍' },
+  { key: 'oxygenRegen',  name: '氧气回收',   icon: '💨', maxLv: 3, baseCost: 8,   mult: 2.0, row: 0, col: 1,
+    desc: lv => `每次捕获回复${(lv+1)*3} O₂`, requires: {}, effect: '捕获水母时回复少量氧气' },
+  { key: 'magnetField',  name: '磁力场',     icon: '🧲', maxLv: 3, baseCost: 10,  mult: 2.5, row: 0, col: 2,
+    desc: lv => `吸引半径 ${60+(lv+1)*30}px`, requires: {}, effect: '自动吸引附近的资源' },
+  // Row 2 - Advanced skills (require row 1)
+  { key: 'bubblePierce', name: '穿透泡泡',   icon: '💥', maxLv: 2, baseCost: 15,  mult: 3.0, row: 1, col: 0,
+    desc: lv => `穿透 ${lv+1} 个目标`, requires: { doubleCatch: 1 }, effect: '泡泡击中后不消失，可穿透多个' },
+  { key: 'critBubble',   name: '暴击泡泡',   icon: '⚡', maxLv: 3, baseCost: 12,  mult: 2.5, row: 1, col: 1,
+    desc: lv => `${(lv+1)*15}%暴击率(2倍伤害)`, requires: { oxygenRegen: 1 }, effect: '泡泡有概率造成双倍伤害' },
+  { key: 'jellyRadar',   name: '水母雷达',   icon: '📡', maxLv: 2, baseCost: 20,  mult: 3.0, row: 1, col: 2,
+    desc: lv => `探测 ${lv===0?'稀有':'全部'}水母`, requires: { magnetField: 1 }, effect: 'HUD上显示稀有水母方向' },
+  // Row 3 - Expert skills (require row 2)
+  { key: 'depthArmor',   name: '深海护甲',   icon: '🛡️', maxLv: 3, baseCost: 25,  mult: 3.0, row: 2, col: 0,
+    desc: lv => `减少${(lv+1)*15}%爆炸伤害`, requires: { bubblePierce: 1 }, effect: '减少爆炸水母的伤害' },
+  { key: 'goldenTouch',  name: '点金术',     icon: '✨', maxLv: 3, baseCost: 30,  mult: 3.0, row: 2, col: 1,
+    desc: lv => `+${(lv+1)*15}%出售价格`, requires: { critBubble: 1 }, effect: '卖出水母时获得额外金币' },
+];
+
+function getUpgradeCost(cfg, lv) { return Math.floor(cfg.baseCost * Math.pow(cfg.mult, lv)); }
+
+// --- DECORATIONS GENERATION ---
+function generateDecorations() {
+  decorations = [];
+  const depthPx = getMaxDepthPx();
+  generateRockWalls();
+  // Seaweed
+  for (let i = 0; i < 80; i++) {
+    const d = WATER_SURFACE_Y + Math.random() * (depthPx - WATER_SURFACE_Y);
+    decorations.push({
+      type: 'seaweed', x: Math.random() * 3000 - 500, y: d,
+      h: 20 + Math.random() * 40, phase: Math.random() * Math.PI * 2,
+      color: `hsl(${120 + Math.random()*40}, ${50+Math.random()*30}%, ${20+Math.random()*20}%)`
+    });
+  }
+  // Rocks
+  for (let i = 0; i < 60; i++) {
+    const d = WATER_SURFACE_Y + 50 + Math.random() * (depthPx - WATER_SURFACE_Y);
+    decorations.push({
+      type: 'rock', x: Math.random() * 3000 - 500, y: d,
+      w: 15 + Math.random() * 30, h: 10 + Math.random() * 20,
+      color: `hsl(${30+Math.random()*20}, ${10+Math.random()*15}%, ${25+Math.random()*20}%)`
+    });
+  }
+  // Coral
+  for (let i = 0; i < 40; i++) {
+    const d = WATER_SURFACE_Y + Math.random() * Math.min(depthPx - WATER_SURFACE_Y, 3000);
+    decorations.push({
+      type: 'coral', x: Math.random() * 3000 - 500, y: d,
+      size: 10 + Math.random() * 20,
+      color: `hsl(${Math.random()*360}, ${60+Math.random()*30}%, ${40+Math.random()*20}%)`
+    });
+  }
+}
+
+// --- RESOURCE SPAWNING ---
+function spawnResources() {
+  resources = [];
+  const depthPx = getMaxDepthPx();
+  for (let i = 0; i < 30; i++) {
+    const d = WATER_SURFACE_Y + 80 + Math.random() * (depthPx - WATER_SURFACE_Y - 80);
+    const types = ['crystal', 'shell', 'coral_frag'];
+    resources.push({
+      type: types[Math.floor(Math.random()*3)],
+      x: Math.random() * 2500 - 200,
+      y: d,
+      collected: false,
+      sparkle: Math.random() * Math.PI * 2
+    });
+  }
+}
+
+// --- JELLYFISH SPAWNING ---
+function spawnJellyfish() {
+  const maxD = getMaxDepth();
+  const depthPx = getMaxDepthPx();
+  const count = jellyfish.length;
+  const desired = 12 + Math.floor(maxD / 100) * 2;
+  if (count >= desired) return;
+
+  const cameraDepth = (camera.y - WATER_SURFACE_Y) / 10;
+  const spawnDepth = Math.max(0, cameraDepth - 50) + Math.random() * (H/10 + 100);
+  const clampedDepth = Math.min(Math.max(0, spawnDepth), maxD);
+
+  // Pick type based on depth and rarity
+  const eligible = Object.entries(jellyTypes).filter(([k, v]) =>
+    clampedDepth >= v.minDepth && clampedDepth <= v.maxDepth
+  );
+  if (eligible.length === 0) return;
+
+  let totalR = eligible.reduce((s, [k,v]) => s + v.rarity, 0);
+  let roll = Math.random() * totalR;
+  let chosenType = eligible[0][0];
+  for (const [k, v] of eligible) {
+    roll -= v.rarity;
+    if (roll <= 0) { chosenType = k; break; }
+  }
+
+  const cfg = jellyTypes[chosenType];
+  const spawnX = camera.x + (Math.random() < 0.5 ? -100 : W + 100) + (Math.random() - 0.5) * 200;
+  const spawnY = WATER_SURFACE_Y + clampedDepth * 10;
+
+  jellyfish.push({
+    type: chosenType,
+    x: spawnX,
+    y: spawnY,
+    vx: (Math.random() - 0.5) * cfg.speed,
+    vy: (Math.random() - 0.5) * cfg.speed * 0.5,
+    hp: cfg.hp,
+    anim: Math.random() * Math.PI * 2,
+    alive: true,
+    captureAnim: 0,
+    tentaclePhase: Math.random() * Math.PI * 2
+  });
+}
+
+// --- PARTICLE SYSTEM ---
+function addParticle(x, y, color, count, spread, life, size) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * spread,
+      vy: (Math.random() - 0.5) * spread,
+      life: life || 40,
+      maxLife: life || 40,
+      color,
+      size: size || 3
+    });
+  }
+}
+
+function addFloatingText(x, y, text, color) {
+  floatingTexts.push({ x, y, text, color, life: 60, maxLife: 60 });
+}
+
+// --- AMBIENT BUBBLES ---
+function spawnAmbientBubbles() {
+  if (Math.random() < 0.15) {
+    ambientBubbles.push({
+      x: camera.x + Math.random() * W,
+      y: camera.y + H + 10,
+      size: 1 + Math.random() * 4,
+      speed: 0.3 + Math.random() * 0.8,
+      wobble: Math.random() * Math.PI * 2
+    });
+  }
+}
+
+// --- INIT ---
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W;
+  canvas.height = H;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Input handlers
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') { spacePressed = true; e.preventDefault(); }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+window.addEventListener('mousemove', e => { mouseX = e.clientX; mouseY = e.clientY; });
+window.addEventListener('mousedown', e => { mouseDown = true; mouseClicked = true; });
+window.addEventListener('mouseup', e => { mouseDown = false; });
+window.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  mouseX = t.clientX; mouseY = t.clientY;
+  mouseDown = true; mouseClicked = true;
+  e.preventDefault();
+}, { passive: false });
+window.addEventListener('touchmove', e => {
+  const t = e.touches[0];
+  mouseX = t.clientX; mouseY = t.clientY;
+  e.preventDefault();
+}, { passive: false });
+window.addEventListener('touchend', e => { mouseDown = false; });
+
+loadGame();
+
+// ============================================================
+// DRAWING HELPERS
+// ============================================================
+
+function drawPixelRect(x, y, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+}
+
+function getDepthColor(depth) {
+  // depth in meters
+  if (depth < 0) return '#87CEEB';
+  if (depth < 100) {
+    const t = depth / 100;
+    return lerpColor('#4A90D9', '#2563EB', t);
+  }
+  if (depth < 400) {
+    const t = (depth - 100) / 300;
+    return lerpColor('#2563EB', '#1E3A8A', t);
+  }
+  if (depth < 700) {
+    const t = (depth - 400) / 300;
+    return lerpColor('#1E3A8A', '#1E1B4B', t);
+  }
+  const t = Math.min((depth - 700) / 300, 1);
+  return lerpColor('#1E1B4B', '#0F0720', t);
+}
+
+function lerpColor(a, b, t) {
+  const ah = parseInt(a.slice(1), 16);
+  const bh = parseInt(b.slice(1), 16);
+  const ar = (ah >> 16) & 0xff, ag = (ah >> 8) & 0xff, ab = ah & 0xff;
+  const br = (bh >> 16) & 0xff, bg = (bh >> 8) & 0xff, bb = bh & 0xff;
+  const rr = Math.round(ar + (br - ar) * t);
+  const rg = Math.round(ag + (bg - ag) * t);
+  const rb = Math.round(ab + (bb - ab) * t);
+  return `rgb(${rr},${rg},${rb})`;
+}
+
+function hexToRgba(hex, a) {
+  const h = parseInt(hex.slice(1), 16);
+  return `rgba(${(h>>16)&0xff},${(h>>8)&0xff},${h&0xff},${a})`;
+}
+
+// ============================================================
+// DRAW TURTLE
+// ============================================================
+function drawTurtle(px, py, inShop) {
+  ctx.save();
+  const dir = player.facingRight ? 1 : -1;
+  ctx.translate(px, py);
+  ctx.scale(dir, 1);
+
+  const bob = Math.sin(frameCount * 0.05) * 2;
+  const swimOffset = Math.sin(player.swimAnim) * 3;
+
+  // Diving helmet (bubble)
+  if (!inShop) {
+    ctx.beginPath();
+    ctx.arc(0, -2 + bob, 22, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(150,200,255,0.3)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Shell body
+  ctx.fillStyle = '#2d8a4e';
+  ctx.beginPath();
+  ctx.ellipse(0, 2 + bob, 16, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Shell pattern
+  ctx.strokeStyle = '#1a5c32';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(0, 2 + bob, 16, 12, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  // Hex pattern on shell
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * 8 - 4, -6 + bob);
+    ctx.lineTo(i * 8 + 4, -6 + bob);
+    ctx.lineTo(i * 8 + 6, 2 + bob);
+    ctx.lineTo(i * 8 + 2, 8 + bob);
+    ctx.lineTo(i * 8 - 2, 8 + bob);
+    ctx.lineTo(i * 8 - 6, 2 + bob);
+    ctx.closePath();
+    ctx.strokeStyle = '#1a5c32';
+    ctx.stroke();
+  }
+
+  // Shell highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  ctx.beginPath();
+  ctx.ellipse(-3, -2 + bob, 8, 5, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Head
+  ctx.fillStyle = '#5cb85c';
+  ctx.beginPath();
+  ctx.ellipse(14, -4 + bob, 8, 7, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eye
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(18, -6 + bob, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#222';
+  ctx.beginPath();
+  ctx.arc(19, -6 + bob, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(19.5, -7 + bob, 0.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Glasses/Goggles
+  ctx.strokeStyle = '#8B4513';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(18, -6 + bob, 4.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(13.5, -6 + bob);
+  ctx.lineTo(10, -5 + bob);
+  ctx.stroke();
+
+  // Mouth (smile)
+  ctx.strokeStyle = '#2d6b2d';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(19, -2 + bob, 3, 0.2, Math.PI * 0.8);
+  ctx.stroke();
+
+  // Front flipper
+  ctx.fillStyle = '#4a9e4a';
+  ctx.save();
+  ctx.translate(8, 10 + bob);
+  ctx.rotate(Math.sin(player.swimAnim * 2) * 0.4);
+  ctx.fillRect(-2, -2, 10, 5);
+  ctx.restore();
+
+  // Back flipper
+  ctx.fillStyle = '#4a9e4a';
+  ctx.save();
+  ctx.translate(-12, 8 + bob);
+  ctx.rotate(Math.sin(player.swimAnim * 2 + 1) * 0.3);
+  ctx.fillRect(-8, -2, 10, 4);
+  ctx.restore();
+
+  // Tail
+  ctx.fillStyle = '#4a9e4a';
+  ctx.beginPath();
+  ctx.moveTo(-16, 4 + bob);
+  ctx.lineTo(-22, 2 + bob + swimOffset);
+  ctx.lineTo(-18, 6 + bob);
+  ctx.fill();
+
+  // Bubble trail when underwater
+  if (!inShop && Math.random() < 0.3) {
+    ambientBubbles.push({
+      x: player.x - dir * 15 + (Math.random()-0.5)*8,
+      y: player.y + (Math.random()-0.5)*6,
+      size: 1 + Math.random() * 2,
+      speed: 0.5 + Math.random() * 0.5,
+      wobble: Math.random() * Math.PI * 2
+    });
+  }
+
+  ctx.restore();
+
+  // Invuln flash
+  if (player.invulnTimer > 0 && Math.floor(frameCount / 4) % 2 === 0) {
+    ctx.save();
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = '#ff0000';
+    ctx.beginPath();
+    ctx.ellipse(px, py + bob, 20, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ============================================================
+// DRAW JELLYFISH
+// ============================================================
+function drawJellyfish(j) {
+  const cfg = jellyTypes[j.type];
+  const pulse = Math.sin(j.anim) * 0.2 + 1;
+  const sz = cfg.size * pulse;
+
+  ctx.save();
+  ctx.translate(j.x - camera.x, j.y - camera.y);
+
+  // Glow
+  const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, sz * 2);
+  gradient.addColorStop(0, hexToRgba(cfg.glow, 0.3));
+  gradient.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(-sz*2, -sz*2, sz*4, sz*4);
+
+  // Special color effects
+  let bodyColor = cfg.color;
+  if (j.type === 'rainbow') {
+    const hue = (frameCount * 3) % 360;
+    bodyColor = `hsl(${hue}, 90%, 70%)`;
+  } else if (j.type === 'golden') {
+    bodyColor = `hsl(${45 + Math.sin(frameCount*0.1)*10}, 90%, ${55 + Math.sin(frameCount*0.15)*10}%)`;
+  } else if (j.type === 'phantom') {
+    ctx.globalAlpha = 0.3 + Math.sin(frameCount * 0.08 + j.anim) * 0.3;
+  } else if (j.type === 'king') {
+    // Pulsing aura
+    const auraR = sz * 2.5 + Math.sin(frameCount * 0.04) * 5;
+    const auraGrad = ctx.createRadialGradient(0, 0, sz, 0, 0, auraR);
+    auraGrad.addColorStop(0, 'rgba(255,0,255,0.15)');
+    auraGrad.addColorStop(1, 'rgba(255,0,255,0)');
+    ctx.fillStyle = auraGrad;
+    ctx.fillRect(-auraR, -auraR, auraR*2, auraR*2);
+  }
+
+  // Body dome
+  ctx.fillStyle = bodyColor;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, sz, sz * 0.7, 0, Math.PI, 0);
+  ctx.fill();
+
+  // Body bottom
+  ctx.beginPath();
+  ctx.ellipse(0, 0, sz, sz * 0.3, 0, 0, Math.PI);
+  ctx.fill();
+
+  // Highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(-sz*0.2, -sz*0.3, sz*0.4, sz*0.25, -0.3, 0, Math.PI*2);
+  ctx.fill();
+
+  // Tentacles
+  ctx.strokeStyle = bodyColor;
+  ctx.lineWidth = 1.5;
+  ctx.globalAlpha = 0.7;
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    const tx = i * (sz * 0.35);
+    ctx.moveTo(tx, sz * 0.3);
+    const wave = Math.sin(j.tentaclePhase + i * 0.5 + frameCount * 0.05) * 4;
+    ctx.quadraticCurveTo(tx + wave, sz * 0.3 + sz * 0.5, tx + wave * 1.5, sz * 0.3 + sz);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Explosive warning
+  if (j.type === 'explosive') {
+    const warn = Math.sin(frameCount * 0.15) > 0;
+    if (warn) {
+      ctx.fillStyle = '#ff0';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('⚠', 0, -sz - 5);
+    }
+  }
+
+  ctx.restore();
+}
+
+// ============================================================
+// DRAW RESOURCE
+// ============================================================
+function drawResource(r) {
+  if (r.collected) return;
+  const sx = r.x - camera.x;
+  const sy = r.y - camera.y;
+  const sparkle = Math.sin(r.sparkle + frameCount * 0.08) * 0.3 + 0.7;
+
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.globalAlpha = sparkle;
+
+  if (r.type === 'crystal') {
+    ctx.fillStyle = '#44ffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(6, 0);
+    ctx.lineTo(3, 8);
+    ctx.lineTo(-3, 8);
+    ctx.lineTo(-6, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#88ffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  } else if (r.type === 'shell') {
+    ctx.fillStyle = '#ffcc88';
+    ctx.beginPath();
+    ctx.arc(0, 0, 6, Math.PI, 0);
+    ctx.lineTo(6, 3);
+    ctx.quadraticCurveTo(0, 6, -6, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#cc9944';
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#ff6688';
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+      const rad = i % 2 === 0 ? 7 : 4;
+      ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Sparkle effect
+  if (Math.sin(frameCount * 0.1 + r.sparkle) > 0.8) {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(-1, -12, 2, 4);
+    ctx.fillRect(-2, -11, 4, 2);
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+// ============================================================
+// DRAW DECORATION
+// ============================================================
+function drawDecoration(d) {
+  const sx = d.x - camera.x;
+  const sy = d.y - camera.y;
+  if (sx < -100 || sx > W + 100 || sy < -100 || sy > H + 100) return;
+
+  ctx.save();
+  if (d.type === 'seaweed') {
+    const sway = Math.sin(d.phase + frameCount * 0.02) * 5;
+    ctx.strokeStyle = d.color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo(sx + sway, sy - d.h * 0.5, sx + sway * 0.5, sy - d.h);
+    ctx.stroke();
+    // Leaves
+    for (let i = 1; i <= 3; i++) {
+      const ly = sy - (d.h / 4) * i;
+      const lx = sx + Math.sin(d.phase + i) * sway * 0.8;
+      ctx.fillStyle = d.color;
+      ctx.beginPath();
+      ctx.ellipse(lx + (i%2===0?5:-5), ly, 4, 2, i%2===0?0.5:-0.5, 0, Math.PI*2);
+      ctx.fill();
+    }
+  } else if (d.type === 'rock') {
+    ctx.fillStyle = d.color;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, d.w/2, d.h/2, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.beginPath();
+    ctx.ellipse(sx - d.w*0.15, sy - d.h*0.2, d.w*0.25, d.h*0.2, 0, 0, Math.PI*2);
+    ctx.fill();
+  } else if (d.type === 'coral') {
+    ctx.fillStyle = d.color;
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI - Math.PI/2;
+      const bx = sx + Math.cos(a) * d.size * 0.3;
+      ctx.beginPath();
+      ctx.moveTo(bx - 3, sy);
+      ctx.lineTo(bx, sy - d.size * (0.6 + i * 0.2));
+      ctx.lineTo(bx + 3, sy);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// ============================================================
+// DRAW LIGHT RAYS
+// ============================================================
+function drawLightRays() {
+  const depth = (camera.y - WATER_SURFACE_Y) / 10;
+  if (depth > 300) return;
+  const alpha = Math.max(0, 0.12 * (1 - depth / 300));
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  for (let i = 0; i < 5; i++) {
+    const x = ((i * 250 + frameCount * 0.3) % (W + 200)) - 100;
+    const grad = ctx.createLinearGradient(x, 0, x + 60, H);
+    grad.addColorStop(0, 'rgba(255,255,200,0.4)');
+    grad.addColorStop(1, 'rgba(255,255,200,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 30, 0);
+    ctx.lineTo(x + 80 + Math.sin(frameCount*0.01+i)*20, H);
+    ctx.lineTo(x + 20 + Math.sin(frameCount*0.01+i)*20, H);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ============================================================
+// DRAW BIOLUMINESCENT PARTICLES
+// ============================================================
+function drawBioluminescence() {
+  const depth = (camera.y - WATER_SURFACE_Y) / 10;
+  if (depth < 350) return;
+  const alpha = Math.min(1, (depth - 350) / 200);
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.6;
+  const colors = ['#00FF88', '#FF00FF', '#00FFFF', '#FFFF00'];
+  for (let i = 0; i < 20; i++) {
+    const seed = i * 7919;
+    const bx = ((seed * 13 + frameCount * 0.2) % (W + 200)) - 100;
+    const by = ((seed * 17 + frameCount * 0.15) % (H + 200)) - 100;
+    const sz = 1 + Math.sin(frameCount * 0.03 + seed) * 1.5;
+    if (sz > 0) {
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.beginPath();
+      ctx.arc(bx, by, sz, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// ============================================================
+// DRAW HUD
+// ============================================================
+function drawHUD() {
+  const depth = Math.max(0, Math.floor((player.y - WATER_SURFACE_Y) / 10));
+
+  // Oxygen bar
+  const oxyW = 180, oxyH = 20, oxyX = 15, oxyY = 15;
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.fillRect(oxyX-2, oxyY-2, oxyW+4, oxyH+4);
+  const oxyPct = player.oxygen / getMaxOxygen();
+  const oxyGrad = ctx.createLinearGradient(oxyX, 0, oxyX + oxyW, 0);
+  oxyGrad.addColorStop(0, oxyPct > 0.3 ? '#22aaff' : '#ff4444');
+  oxyGrad.addColorStop(1, oxyPct > 0.3 ? '#0066cc' : '#cc0000');
+  ctx.fillStyle = oxyGrad;
+  ctx.fillRect(oxyX, oxyY, oxyW * oxyPct, oxyH);
+  ctx.strokeStyle = '#88ccff';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(oxyX-1, oxyY-1, oxyW+2, oxyH+2);
+  // Bubble decorations on oxy bar
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  for (let i = 0; i < 3; i++) {
+    const bx = oxyX + 15 + i * 20;
+    const br = 2 + Math.sin(frameCount * 0.1 + i) * 1;
+    ctx.beginPath();
+    ctx.arc(bx, oxyY + oxyH/2, br, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 11px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`O₂ ${Math.floor(oxyPct*100)}%`, oxyX + 5, oxyY + 15);
+
+  // Depth meter
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 16px monospace';
+  ctx.fillText(`⬇ ${depth}m`, W/2, 30);
+  ctx.font = '11px monospace';
+  ctx.fillStyle = '#aaccff';
+  const biome = depth < 100 ? '珊瑚礁' : depth < 400 ? '深海区' : depth < 700 ? '水晶洞' : '深渊';
+  ctx.fillText(biome, W/2, 48);
+
+  // Coins
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#ffd700';
+  ctx.font = 'bold 16px monospace';
+  ctx.fillText(`🪙 ${save.coins}`, W - 15, 30);
+
+  // Crystals
+  ctx.fillStyle = '#44ffff';
+  ctx.font = '13px monospace';
+  ctx.fillText(`💎 ${save.crystals}`, W - 15, 50);
+
+  // Inventory bar
+  const invCount = getInventoryCount();
+  const maxInv = getMaxInventory();
+  const invY = H - 50;
+  const invBarW = Math.min(W - 30, 500);
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(W/2 - invBarW/2, invY - 5, invBarW, 40);
+  ctx.strokeStyle = '#557799';
+  ctx.strokeRect(W/2 - invBarW/2, invY - 5, invBarW, 40);
+
+  const hudJellyItems = [];
+  const jellyIconsHUD = {common:'🟢',swift:'🏃',electric:'🔵',armored:'🛡',phantom:'👻',mutant:'🟣',toxic:'☠',abyssal:'🌑',golden:'🌟',king:'👑',rainbow:'🌈'};
+  for (const k in player.inventory) {
+    if (player.inventory[k] > 0) hudJellyItems.push({ key: k, count: player.inventory[k] });
+  }
+  ctx.font = '11px monospace';
+  ctx.textAlign = 'center';
+  const maxShow = Math.min(hudJellyItems.length, 8);
+  const spacing = Math.min(55, (invBarW - 60) / Math.max(maxShow, 1));
+  let ix = W/2 - (maxShow * spacing) / 2;
+  for (let ji = 0; ji < maxShow; ji++) {
+    const item = hudJellyItems[ji];
+    ctx.fillStyle = jellyTypes[item.key]?.color || '#fff';
+    ctx.fillText(`${jellyIconsHUD[item.key]||'●'}${item.count}`, ix, invY + 18);
+    ix += spacing;
+  }
+  ctx.fillStyle = '#aaa'; ctx.font = '10px monospace';
+  ctx.fillText(`[${invCount}/${maxInv}]`, W/2 + invBarW/2 - 30, invY + 18);
+
+  // Controls hint
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.font = '10px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('WASD:移动  空格/点击:泡泡枪  E:采集  ESC:返回商店', 15, H - 10);
+
+  // Jelly radar skill: show arrows to rare jellies
+  if (save.skills.jellyRadar > 0) {
+    const radarTypes = save.skills.jellyRadar >= 2 ? ['golden','king','rainbow','abyssal','toxic'] : ['golden','king','rainbow'];
+    for (const jf of jellyfish) {
+      if (!radarTypes.includes(jf.type)) continue;
+      const sx = jf.x - camera.x, sy = jf.y - camera.y;
+      if (sx > 20 && sx < W - 20 && sy > 20 && sy < H - 60) continue; // on screen, skip
+      const angle = Math.atan2(jf.y - player.y, jf.x - player.x);
+      const edgeX = W/2 + Math.cos(angle) * (W/2 - 30);
+      const edgeY = H/2 + Math.sin(angle) * (H/2 - 50);
+      const cx2 = Math.max(20, Math.min(W-20, edgeX));
+      const cy2 = Math.max(60, Math.min(H-60, edgeY));
+      ctx.save();
+      ctx.translate(cx2, cy2);
+      ctx.rotate(angle);
+      ctx.fillStyle = jellyTypes[jf.type]?.color || '#fff';
+      ctx.globalAlpha = 0.6 + Math.sin(frameCount*0.1)*0.2;
+      ctx.beginPath();
+      ctx.moveTo(10, 0); ctx.lineTo(-5, -6); ctx.lineTo(-5, 6); ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+  }
+
+  // Depth mini-map
+  const mmX = W - 30, mmY = 70, mmH = 150;
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.fillRect(mmX - 8, mmY, 16, mmH);
+  // Biome colors
+  const maxD = getMaxDepth();
+  for (let i = 0; i < mmH; i++) {
+    const d = (i / mmH) * maxD;
+    ctx.fillStyle = getDepthColor(d);
+    ctx.fillRect(mmX - 6, mmY + i, 12, 1);
+  }
+  // Player position
+  const pDepth = Math.max(0, (player.y - WATER_SURFACE_Y) / 10);
+  const pY = mmY + (pDepth / maxD) * mmH;
+  ctx.fillStyle = '#5cb85c';
+  ctx.fillRect(mmX - 4, Math.min(pY, mmY + mmH - 4), 8, 4);
+  ctx.strokeStyle = '#88ccff';
+  ctx.strokeRect(mmX - 8, mmY, 16, mmH);
+}
+
+// ============================================================
+// SHOP DRAWING
+// ============================================================
+let shopScroll = 0;
+let shopHover = -1;
+let sellAnimation = 0;
+let coinRainParticles = [];
+let shopTab = 'upgrades'; // 'upgrades' or 'skills'
+
+function drawShop() {
+  // Background - cozy shop interior
+  const woodGrad = ctx.createLinearGradient(0, 0, 0, H);
+  woodGrad.addColorStop(0, '#5c3a1e');
+  woodGrad.addColorStop(0.3, '#7a4f2e');
+  woodGrad.addColorStop(1, '#4a2e14');
+  ctx.fillStyle = woodGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Wood plank pattern
+  ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+  ctx.lineWidth = 1;
+  for (let y = 0; y < H; y += 30) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+  for (let x = 0; x < W; x += 80) {
+    const offset = (Math.floor(x / 80) % 2) * 15;
+    ctx.beginPath(); ctx.moveTo(x, offset); ctx.lineTo(x, H); ctx.stroke();
+  }
+
+  // Title
+  ctx.fillStyle = '#D4A847';
+  ctx.font = 'bold 22px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('🐢 龟龟的水母商店 🐢', W/2, 30);
+
+  // Currency display top-right
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#ffd700'; ctx.font = 'bold 16px monospace';
+  ctx.fillText(`🪙 ${save.coins}`, W - 15, 25);
+  ctx.fillStyle = '#44ffff'; ctx.font = '13px monospace';
+  ctx.fillText(`💎 ${save.crystals}`, W - 15, 45);
+
+  // === LEFT PANEL: Inventory + Sell ===
+  const panelL = 15, panelT = 50, panelW = W * 0.38, panelH = H - 120;
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(panelL, panelT, panelW, panelH);
+  ctx.strokeStyle = '#8B6914'; ctx.lineWidth = 2;
+  ctx.strokeRect(panelL, panelT, panelW, panelH);
+
+  // Turtle + speech
+  drawTurtle(panelL + 40, panelT + 30, true);
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillRect(panelL + 75, panelT + 8, 140, 22);
+  ctx.fillStyle = '#333'; ctx.font = '10px monospace'; ctx.textAlign = 'left';
+  const greetings = ['欢迎光临~', '今天水母很新鲜!', '要去潜水吗?', '生意兴隆!'];
+  ctx.fillText(greetings[Math.floor(frameCount / 180) % greetings.length], panelL + 80, panelT + 24);
+
+  // Inventory list
+  ctx.fillStyle = '#D4A847'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'left';
+  ctx.fillText('📦 水母库存', panelL + 10, panelT + 65);
+
+  const jellyIcons = {common:'🟢',swift:'🏃',electric:'🔵',armored:'🛡',phantom:'👻',mutant:'🟣',toxic:'☠',abyssal:'🌑',golden:'🌟',king:'👑',rainbow:'🌈'};
+  const jellyNames = {common:'普通',swift:'迅捷',electric:'电光',armored:'装甲',phantom:'幻影',mutant:'变异',toxic:'剧毒',abyssal:'深渊',golden:'黄金',king:'王者',rainbow:'彩虹'};
+
+  let totalValue = 0;
+  let iy = panelT + 82;
+  ctx.font = '10px monospace';
+  const invKeys = Object.keys(player.inventory);
+  const goldMult = 1 + (save.skills.goldenTouch || 0) * 0.15;
+  for (const k of invKeys) {
+    const count = player.inventory[k];
+    if (count === 0 && !['common','electric','mutant','rainbow'].includes(k)) continue;
+    const cfg = jellyTypes[k];
+    if (!cfg) continue;
+    const val = Math.floor(cfg.value * goldMult);
+    totalValue += count * val;
+    ctx.fillStyle = cfg.color;
+    ctx.fillText(`${jellyIcons[k]} ${jellyNames[k]}: ${count} (${val}🪙)`, panelL + 12, iy);
+    iy += 15;
+    if (iy > panelT + panelH - 55) break;
+  }
+
+  if (save.skills.goldenTouch > 0) {
+    ctx.fillStyle = '#ffcc44'; ctx.font = '9px monospace';
+    ctx.fillText(`✨ 点金术加成: +${Math.floor((goldMult-1)*100)}%`, panelL + 12, iy + 2);
+  }
+
+  // Sell button
+  const sellBtnX = panelL + 5, sellBtnY = panelT + panelH - 40, sellBtnW = panelW - 10, sellBtnH = 34;
+  const sellHover = mouseX >= sellBtnX && mouseX <= sellBtnX + sellBtnW && mouseY >= sellBtnY && mouseY <= sellBtnY + sellBtnH;
+  ctx.fillStyle = sellHover ? '#ffaa00' : '#D4A847';
+  ctx.fillRect(sellBtnX, sellBtnY, sellBtnW, sellBtnH);
+  ctx.strokeStyle = '#8B6914'; ctx.lineWidth = 2;
+  ctx.strokeRect(sellBtnX, sellBtnY, sellBtnW, sellBtnH);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+  ctx.fillText(`💰 全部卖出 (+${totalValue}🪙)`, sellBtnX + sellBtnW/2, sellBtnY + 22);
+
+  if (sellHover && mouseClicked && totalValue > 0) {
+    save.coins += totalValue;
+    save.totalEarned += totalValue;
+    save.totalCaught += getInventoryCount();
+    for (const k in player.inventory) player.inventory[k] = 0;
+    playSound('coin');
+    for (let i = 0; i < 20; i++) {
+      coinRainParticles.push({ x: W/2 + (Math.random()-0.5)*200, y: -20 - Math.random()*60, vy: 2 + Math.random()*3, life: 60 + Math.random()*30 });
+    }
+    addFloatingText(sellBtnX + sellBtnW/2, sellBtnY, `+${totalValue}`, '#ffd700');
+    saveGame();
+  }
+
+  // === RIGHT PANEL: Tabs (Upgrades / Skill Tree) ===
+  const rpX = panelL + panelW + 10, rpY = panelT, rpW = W - rpX - 15, rpH = panelH;
+
+  // Tab buttons
+  const tabW = rpW / 2 - 5;
+  const tabUpg = { x: rpX, y: rpY, w: tabW, h: 28 };
+  const tabSkl = { x: rpX + tabW + 10, y: rpY, w: tabW, h: 28 };
+
+  const hoverUpg = mouseX >= tabUpg.x && mouseX <= tabUpg.x+tabUpg.w && mouseY >= tabUpg.y && mouseY <= tabUpg.y+tabUpg.h;
+  const hoverSkl = mouseX >= tabSkl.x && mouseX <= tabSkl.x+tabSkl.w && mouseY >= tabSkl.y && mouseY <= tabSkl.y+tabSkl.h;
+
+  ctx.fillStyle = shopTab === 'upgrades' ? '#2a5a8a' : (hoverUpg ? '#1a4a7a' : '#1a3a5c');
+  ctx.fillRect(tabUpg.x, tabUpg.y, tabUpg.w, tabUpg.h);
+  ctx.fillStyle = shopTab === 'skills' ? '#5a2a8a' : (hoverSkl ? '#4a1a7a' : '#3a1a5c');
+  ctx.fillRect(tabSkl.x, tabSkl.y, tabSkl.w, tabSkl.h);
+
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+  ctx.fillText('⚒️ 装备升级', tabUpg.x + tabUpg.w/2, tabUpg.y + 19);
+  ctx.fillText('🌳 技能树', tabSkl.x + tabSkl.w/2, tabSkl.y + 19);
+
+  if (hoverUpg && mouseClicked) shopTab = 'upgrades';
+  if (hoverSkl && mouseClicked) shopTab = 'skills';
+
+  // Tab content area
+  const contentY = rpY + 34;
+  const contentH = rpH - 34;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(rpX, contentY, rpW, contentH);
+  ctx.strokeStyle = shopTab === 'upgrades' ? '#2a5a8a' : '#5a2a8a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(rpX, contentY, rpW, contentH);
+
+  if (shopTab === 'upgrades') {
+    drawUpgradesTab(rpX, contentY, rpW, contentH);
+  } else {
+    drawSkillTreeTab(rpX, contentY, rpW, contentH);
+  }
+
+  // Stats
+  ctx.fillStyle = '#aaa'; ctx.font = '9px monospace'; ctx.textAlign = 'center';
+  ctx.fillText(`累计收入: ${save.totalEarned}🪙 | 累计捕获: ${save.totalCaught}只`, W/2, H - 50);
+
+  // Dive button
+  const diveW = 200, diveH = 38;
+  const diveX = W/2 - diveW/2, diveY = H - 42;
+  const diveHover = mouseX >= diveX && mouseX <= diveX+diveW && mouseY >= diveY && mouseY <= diveY+diveH;
+  ctx.fillStyle = diveHover ? '#2288dd' : '#1a6ab5';
+  ctx.fillRect(diveX, diveY, diveW, diveH);
+  ctx.strokeStyle = '#44aaff'; ctx.lineWidth = 2;
+  ctx.strokeRect(diveX, diveY, diveW, diveH);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px monospace'; ctx.textAlign = 'center';
+  ctx.fillText('🌊 出发潜水!', W/2, diveY + 25);
+  if (diveHover && mouseClicked) startDiving();
+
+  // Coin rain
+  ctx.fillStyle = '#ffd700'; ctx.font = '18px monospace';
+  for (let i = coinRainParticles.length - 1; i >= 0; i--) {
+    const c = coinRainParticles[i];
+    c.y += c.vy; c.life--;
+    ctx.globalAlpha = Math.min(1, c.life / 20);
+    ctx.fillText('🪙', c.x, c.y);
+    if (c.life <= 0) coinRainParticles.splice(i, 1);
+  }
+  ctx.globalAlpha = 1;
+
+  drawFloatingTexts();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.font = '9px monospace'; ctx.textAlign = 'center';
+  ctx.fillText('点击"出发潜水"开始冒险 | 按 SPACE 也可以', W/2, H - 3);
+  if (spacePressed) startDiving();
+}
+
+// --- UPGRADES TAB ---
+function drawUpgradesTab(x, y, w, h) {
+  ctx.fillStyle = '#88ccff'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'left';
+  ctx.fillText('装备升级 (消耗🪙金币)', x + 10, y + 18);
+
+  for (let i = 0; i < upgradeConfig.length; i++) {
+    const uc = upgradeConfig[i];
+    const lv = save.upgrades[uc.key];
+    const maxed = lv >= uc.maxLv;
+    const cost = maxed ? 0 : getUpgradeCost(uc, lv);
+    const canAfford = save.coins >= cost && !maxed;
+
+    const btnX = x + 8, btnY = y + 28 + i * 36, btnW = w - 16, btnH = 32;
+    const hover = mouseX >= btnX && mouseX <= btnX + btnW && mouseY >= btnY && mouseY <= btnY + btnH;
+
+    ctx.fillStyle = maxed ? 'rgba(100,100,100,0.4)' : hover ? (canAfford ? 'rgba(68,200,100,0.35)' : 'rgba(200,68,68,0.25)') : 'rgba(50,50,80,0.4)';
+    ctx.fillRect(btnX, btnY, btnW, btnH);
+    ctx.strokeStyle = maxed ? '#555' : canAfford ? '#44cc66' : '#884444';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(btnX, btnY, btnW, btnH);
+
+    // Level pips
+    for (let p = 0; p < uc.maxLv; p++) {
+      ctx.fillStyle = p < lv ? '#44ee66' : 'rgba(255,255,255,0.15)';
+      ctx.fillRect(btnX + btnW - 8 - (uc.maxLv - p) * 10, btnY + 4, 7, 7);
+    }
+
+    ctx.fillStyle = maxed ? '#888' : '#fff'; ctx.font = '11px monospace'; ctx.textAlign = 'left';
+    ctx.fillText(`${uc.icon} ${uc.name}`, btnX + 6, btnY + 14);
+    ctx.fillStyle = maxed ? '#666' : '#aaa'; ctx.font = '9px monospace';
+    ctx.fillText(maxed ? '已满级' : `${uc.desc(lv)} | ${cost}🪙`, btnX + 6, btnY + 26);
+
+    if (hover && mouseClicked && canAfford) {
+      save.coins -= cost;
+      save.upgrades[uc.key]++;
+      playSound('upgrade');
+      addFloatingText(btnX + btnW/2, btnY, `${uc.name} ↑`, '#44ff88');
+      saveGame();
+      if (uc.key === 'depthUnlock') { generateDecorations(); spawnResources(); }
+    }
+  }
+}
+
+// --- SKILL TREE TAB ---
+function drawSkillTreeTab(x, y, w, h) {
+  ctx.fillStyle = '#cc88ff'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'left';
+  ctx.fillText('技能树 (消耗💎水晶)', x + 10, y + 18);
+
+  const nodeW = Math.min(130, (w - 40) / 3);
+  const nodeH = 50;
+  const gapX = (w - nodeW * 3) / 4;
+  const gapY = 16;
+  const startY = y + 32;
+
+  // Draw connection lines first
+  ctx.strokeStyle = 'rgba(150,100,255,0.3)';
+  ctx.lineWidth = 2;
+  for (const sk of skillTreeConfig) {
+    if (Object.keys(sk.requires).length === 0) continue;
+    const sx = x + gapX + sk.col * (nodeW + gapX) + nodeW / 2;
+    const sy = startY + sk.row * (nodeH + gapY) + nodeH / 2;
+    for (const reqKey of Object.keys(sk.requires)) {
+      const parent = skillTreeConfig.find(s => s.key === reqKey);
+      if (!parent) continue;
+      const px = x + gapX + parent.col * (nodeW + gapX) + nodeW / 2;
+      const py = startY + parent.row * (nodeH + gapY) + nodeH / 2;
+      // Check if prerequisite met
+      const met = (save.skills[reqKey] || 0) >= sk.requires[reqKey];
+      ctx.strokeStyle = met ? 'rgba(100,255,150,0.5)' : 'rgba(150,100,255,0.2)';
+      ctx.beginPath(); ctx.moveTo(px, py + nodeH/2); ctx.lineTo(sx, sy - nodeH/2); ctx.stroke();
+    }
+  }
+
+  // Draw nodes
+  for (const sk of skillTreeConfig) {
+    const lv = save.skills[sk.key] || 0;
+    const maxed = lv >= sk.maxLv;
+    const cost = maxed ? 0 : getUpgradeCost(sk, lv);
+
+    // Check prerequisites
+    let prereqMet = true;
+    for (const reqKey of Object.keys(sk.requires)) {
+      if ((save.skills[reqKey] || 0) < sk.requires[reqKey]) prereqMet = false;
+    }
+
+    const canAfford = save.crystals >= cost && !maxed && prereqMet;
+    const locked = !prereqMet && !maxed;
+
+    const nx = x + gapX + sk.col * (nodeW + gapX);
+    const ny = startY + sk.row * (nodeH + gapY);
+
+    const hover = mouseX >= nx && mouseX <= nx + nodeW && mouseY >= ny && mouseY <= ny + nodeH;
+
+    // Node background
+    if (locked) {
+      ctx.fillStyle = 'rgba(40,40,60,0.5)';
+    } else if (maxed) {
+      ctx.fillStyle = 'rgba(60,120,60,0.5)';
+    } else if (hover) {
+      ctx.fillStyle = canAfford ? 'rgba(80,160,255,0.4)' : 'rgba(200,80,80,0.3)';
+    } else {
+      ctx.fillStyle = 'rgba(60,40,100,0.5)';
+    }
+    ctx.fillRect(nx, ny, nodeW, nodeH);
+
+    // Border
+    ctx.strokeStyle = maxed ? '#44cc66' : locked ? '#444' : canAfford ? '#8866ff' : '#664444';
+    ctx.lineWidth = maxed ? 2 : 1;
+    ctx.strokeRect(nx, ny, nodeW, nodeH);
+
+    // Icon + name
+    ctx.fillStyle = locked ? '#666' : '#fff';
+    ctx.font = '10px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(`${sk.icon} ${sk.name}`, nx + nodeW/2, ny + 14);
+
+    // Level pips
+    for (let p = 0; p < sk.maxLv; p++) {
+      ctx.fillStyle = p < lv ? '#aa66ff' : 'rgba(255,255,255,0.15)';
+      const pipX = nx + nodeW/2 - (sk.maxLv * 6) / 2 + p * 6;
+      ctx.fillRect(pipX, ny + 19, 4, 4);
+    }
+
+    // Desc
+    ctx.fillStyle = locked ? '#555' : '#aaa';
+    ctx.font = '8px monospace';
+    ctx.fillText(maxed ? '已满级' : locked ? '需要前置技能' : `${sk.desc(lv)}`, nx + nodeW/2, ny + 34);
+    if (!maxed && !locked) {
+      ctx.fillStyle = canAfford ? '#44ffff' : '#884444';
+      ctx.fillText(`${cost}💎`, nx + nodeW/2, ny + 45);
+    }
+
+    // Hover tooltip
+    if (hover && !locked) {
+      ctx.fillStyle = 'rgba(0,0,0,0.85)';
+      const ttX = Math.min(nx, x + w - 160), ttY = ny + nodeH + 5;
+      ctx.fillRect(ttX, ttY, 155, 30);
+      ctx.strokeStyle = '#8866ff'; ctx.lineWidth = 1;
+      ctx.strokeRect(ttX, ttY, 155, 30);
+      ctx.fillStyle = '#ddd'; ctx.font = '9px monospace'; ctx.textAlign = 'left';
+      ctx.fillText(sk.effect, ttX + 5, ttY + 12);
+      ctx.fillStyle = '#aaa';
+      ctx.fillText(`Lv.${lv}/${sk.maxLv}`, ttX + 5, ttY + 24);
+    }
+
+    // Click to buy
+    if (hover && mouseClicked && canAfford) {
+      save.crystals -= cost;
+      save.skills[sk.key]++;
+      playSound('upgrade');
+      addFloatingText(nx + nodeW/2, ny, `${sk.name} ↑`, '#aa66ff');
+      saveGame();
+    }
+  }
+}
+
+function startDiving() {
+  gameState = 'TRANSITION';
+  transitionTarget = 'DIVING';
+  transitionAlpha = 0;
+  player.oxygen = getMaxOxygen();
+  player.x = 400;
+  player.y = WATER_SURFACE_Y - 30;
+  player.vx = 0;
+  player.vy = 0;
+  player.invulnTimer = 0;
+  player.fireTimer = 0;
+  bubbles = [];
+  jellyfish = [];
+  particles = [];
+  floatingTexts = [];
+  ambientBubbles = [];
+  generateDecorations();
+  spawnResources();
+  playSound('splash');
+}
+
+function returnToShop() {
+  gameState = 'TRANSITION';
+  transitionTarget = 'SHOP';
+  transitionAlpha = 0;
+  coinRainParticles = [];
+  playSound('splash');
+}
+
+// ============================================================
+// TITLE SCREEN
+// ============================================================
+function drawTitle() {
+  // Ocean background
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#87CEEB');
+  grad.addColorStop(0.3, '#4A90D9');
+  grad.addColorStop(0.7, '#1E3A8A');
+  grad.addColorStop(1, '#0F0720');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Animated waves
+  ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+  ctx.lineWidth = 2;
+  for (let w = 0; w < 4; w++) {
+    ctx.beginPath();
+    for (let x = 0; x < W; x += 5) {
+      const y = H * 0.25 + w * 15 + Math.sin(x * 0.015 + frameCount * 0.02 + w) * 8;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Floating jellyfish in background
+  for (let i = 0; i < 6; i++) {
+    const jx = ((i * 180 + frameCount * 0.3) % (W + 100)) - 50;
+    const jy = H * 0.35 + i * 60 + Math.sin(frameCount * 0.02 + i * 2) * 20;
+    const colors = ['#44dd66', '#4488ff', '#bb44ff', '#ff4444', '#ffaaff', '#44ffff'];
+    ctx.globalAlpha = 0.4;
+    ctx.fillStyle = colors[i];
+    ctx.beginPath();
+    const sz = 8 + Math.sin(frameCount * 0.05 + i) * 2;
+    ctx.ellipse(jx, jy, sz, sz * 0.7, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(jx, jy, sz, sz * 0.3, 0, 0, Math.PI);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // Rising bubbles
+  for (let i = 0; i < 15; i++) {
+    const bx = ((i * 130 + frameCount * 0.5) % W);
+    const by = H - ((frameCount * (0.5 + i * 0.1) + i * 200) % (H + 50));
+    const bs = 2 + Math.sin(i) * 1.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(bx, by, bs, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Title text
+  const titleY = H * 0.22;
+  ctx.save();
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.font = 'bold 52px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('龟龟潜海记', W/2 + 3, titleY + 3);
+  // Main
+  const titleGrad = ctx.createLinearGradient(W/2 - 150, titleY - 30, W/2 + 150, titleY + 10);
+  titleGrad.addColorStop(0, '#ffd700');
+  titleGrad.addColorStop(0.5, '#ffee88');
+  titleGrad.addColorStop(1, '#ffa500');
+  ctx.fillStyle = titleGrad;
+  ctx.fillText('龟龟潜海记', W/2, titleY);
+  ctx.restore();
+
+  // Subtitle
+  ctx.fillStyle = '#88ccff';
+  ctx.font = '18px monospace';
+  ctx.fillText('S H E L L D I V E R', W/2, titleY + 35);
+
+  // Turtle
+  const turtleY = titleY + 100 + Math.sin(frameCount * 0.03) * 10;
+  ctx.save();
+  player.swimAnim = frameCount * 0.05;
+  player.facingRight = true;
+  drawTurtle(W/2, turtleY, false);
+  ctx.restore();
+
+  // Start prompt
+  const blink = Math.sin(frameCount * 0.06) > 0;
+  if (blink) {
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 18px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('按 空格键 或 点击 开始游戏', W/2, H * 0.72);
+  }
+
+  // Credits
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.font = '11px monospace';
+  ctx.fillText('WASD/方向键 移动 | 空格/鼠标 射击 | E 采集', W/2, H * 0.82);
+  ctx.fillText('捕捉水母 → 商店出售 → 升级装备 → 探索深海', W/2, H * 0.86);
+
+  if (spacePressed || mouseClicked) {
+    initAudio();
+    startMusic();
+    gameState = 'TRANSITION';
+    transitionTarget = 'SHOP';
+    transitionAlpha = 0;
+  }
+}
+
+// ============================================================
+// UPDATE DIVING
+// ============================================================
+function updateDiving() {
+  // Player movement
+  const speed = getSwimSpeed();
+  let ax = 0, ay = 0;
+  if (keys['KeyA'] || keys['ArrowLeft']) ax -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) ax += 1;
+  if (keys['KeyW'] || keys['ArrowUp']) ay -= 1;
+  if (keys['KeyS'] || keys['ArrowDown']) ay += 1;
+
+  if (ax !== 0 || ay !== 0) {
+    const len = Math.sqrt(ax*ax + ay*ay);
+    ax /= len; ay /= len;
+    player.vx += ax * speed * 0.1;
+    player.vy += ay * speed * 0.1;
+    player.swimAnim += 0.15;
+    if (ax !== 0) player.facingRight = ax > 0;
+  }
+
+  // Water resistance
+  player.vx *= 0.90;
+  player.vy *= 0.90;
+
+  // Slight buoyancy when above water surface
+  if (player.y < WATER_SURFACE_Y) {
+    player.vy += 0.05;
+  }
+
+  player.x += player.vx;
+  player.y += player.vy;
+
+  // Rock wall collision (player radius ~18)
+  const collResult = resolveRockCollision(player.x, player.y, 18);
+  if (collResult.hit) {
+    // Dampen velocity on collision
+    const dx = collResult.x - player.x;
+    const dy = collResult.y - player.y;
+    player.x = collResult.x;
+    player.y = collResult.y;
+    // Kill velocity component into the wall
+    if (Math.abs(dx) > 0.1) player.vx *= -0.2;
+    if (Math.abs(dy) > 0.1) player.vy *= -0.2;
+  }
+
+  // Bounds (soft - edge rocks handle most of it)
+  player.x = Math.max(MAP_LEFT - 30, Math.min(MAP_RIGHT + 30, player.x));
+  player.y = Math.max(30, Math.min(getMaxDepthPx() + 50, player.y));
+
+  // Oxygen depletion
+  if (player.y > WATER_SURFACE_Y) {
+    const depth = (player.y - WATER_SURFACE_Y) / 10;
+    const depletionRate = 0.015 + depth * 0.00003;
+    player.oxygen -= depletionRate;
+  } else {
+    // Refill oxygen at surface
+    player.oxygen = Math.min(getMaxOxygen(), player.oxygen + 0.5);
+  }
+
+  // Out of oxygen - emergency surface
+  if (player.oxygen <= 0) {
+    player.oxygen = 0;
+    playSound('hurt');
+    // Lose half inventory
+    const keys2 = Object.keys(player.inventory);
+    for (const k of keys2) {
+      player.inventory[k] = Math.floor(player.inventory[k] / 2);
+    }
+    addFloatingText(player.x, player.y, '氧气耗尽! 失去部分库存!', '#ff4444');
+    returnToShop();
+  }
+
+  // Fire bubble gun
+  player.fireTimer--;
+  if ((mouseDown || keys['Space']) && player.fireTimer <= 0 && player.y > WATER_SURFACE_Y) {
+    player.fireTimer = getFireRate();
+    const worldMouseX = mouseX + camera.x;
+    const worldMouseY = mouseY + camera.y;
+    const dx = worldMouseX - player.x;
+    const dy = worldMouseY - player.y;
+    const len = Math.sqrt(dx*dx + dy*dy) || 1;
+    bubbles.push({
+      x: player.x + (player.facingRight ? 15 : -15),
+      y: player.y,
+      vx: (dx/len) * 5,
+      vy: (dy/len) * 5,
+      size: getBubbleSize(),
+      life: 60,
+      pierceLeft: save.skills.bubblePierce,
+      isCrit: save.skills.critBubble > 0 && Math.random() < save.skills.critBubble * 0.15
+    });
+    playSound('bubble');
+  }
+
+  // Update bubbles
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    const b = bubbles[i];
+    b.x += b.vx;
+    b.y += b.vy;
+    b.vy -= 0.02; // Bubbles float up slightly
+    b.life--;
+    if (b.life <= 0) { bubbles.splice(i, 1); continue; }
+
+    // Bubble-rock collision: pop on contact
+    const bColl = resolveRockCollision(b.x, b.y, b.size);
+    if (bColl.hit) {
+      addParticle(b.x, b.y, 'rgba(150,220,255,0.6)', 4, 1.5, 15, 2);
+      bubbles.splice(i, 1);
+      continue;
+    }
+
+    // Check collision with jellyfish
+    for (let j = jellyfish.length - 1; j >= 0; j--) {
+      const jf = jellyfish[j];
+      if (!jf.alive) continue;
+      const dist = Math.sqrt((b.x-jf.x)**2 + (b.y-jf.y)**2);
+      const cfg = jellyTypes[jf.type];
+      if (dist < cfg.size + b.size) {
+        const dmg = b.isCrit ? 2 : 1;
+        jf.hp -= dmg;
+        if (b.isCrit) {
+          addParticle(jf.x, jf.y, '#ffff00', 6, 3, 15, 3);
+          addFloatingText(jf.x, jf.y - 25, '暴击!', '#ffff00');
+        }
+        if (jf.hp <= 0) {
+          if (jf.type === 'explosive') {
+            // Explosion!
+            screenShake = 15;
+            playSound('explosion');
+            addParticle(jf.x, jf.y, '#ff4400', 20, 4, 30, 4);
+            addParticle(jf.x, jf.y, '#ffaa00', 15, 3, 25, 3);
+            // Damage player if close
+            const pDist = Math.sqrt((player.x-jf.x)**2 + (player.y-jf.y)**2);
+            if (pDist < 80 && player.invulnTimer <= 0) {
+              const bExpDmg = Math.max(4, 15 - save.skills.depthArmor * 2);
+              player.oxygen -= bExpDmg;
+              player.invulnTimer = 60;
+              playSound('hurt');
+              addFloatingText(player.x, player.y - 20, '-15 O₂', '#ff4444');
+            }
+          } else {
+            // Capture!
+            if (getInventoryCount() < getMaxInventory()) {
+              if (jf.type !== 'explosive') {
+                let catchCount = 1;
+                // Double catch skill
+                if (save.skills.doubleCatch > 0 && Math.random() < save.skills.doubleCatch * 0.1) {
+                  catchCount = 2;
+                }
+                player.inventory[jf.type] = (player.inventory[jf.type] || 0) + catchCount;
+                // Oxygen regen skill
+                if (save.skills.oxygenRegen > 0) {
+                  player.oxygen = Math.min(getMaxOxygen(), player.oxygen + save.skills.oxygenRegen * 3);
+                }
+              }
+              playSound('capture');
+              addParticle(jf.x, jf.y, cfg.glow, 12, 3, 25, 3);
+              const jellyIcons = {common:'🟢',swift:'🏃',electric:'🔵',armored:'🛡',phantom:'👻',mutant:'🟣',toxic:'☠',abyssal:'🌑',golden:'🌟',king:'👑',rainbow:'🌈'};
+              addFloatingText(jf.x, jf.y - 15, `+1 ${jellyIcons[jf.type]||'●'}`, cfg.color);
+            } else {
+              addFloatingText(jf.x, jf.y - 15, '背包已满!', '#ff8844');
+            }
+          }
+          jf.alive = false;
+          jellyfish.splice(j, 1);
+        }
+        if (b.pierceLeft > 0) {
+          b.pierceLeft--;
+        } else {
+          bubbles.splice(i, 1);
+        }
+        break;
+      }
+    }
+  }
+
+  // Update jellyfish
+  for (let i = jellyfish.length - 1; i >= 0; i--) {
+    const jf = jellyfish[i];
+    const cfg = jellyTypes[jf.type];
+    jf.anim += 0.06;
+    jf.tentaclePhase += 0.03;
+
+    if (jf.type === 'electric') {
+      // Zigzag
+      jf.vx += Math.sin(frameCount * 0.1 + i) * 0.05;
+    } else if (jf.type === 'swift') {
+      // Fast darting movements
+      if (Math.random() < 0.04) {
+        const angle = Math.random() * Math.PI * 2;
+        jf.vx = Math.cos(angle) * cfg.speed * 1.5;
+        jf.vy = Math.sin(angle) * cfg.speed * 1.5;
+      }
+    } else if (jf.type === 'armored') {
+      // Slow, steady patrol
+      jf.vx += Math.sin(frameCount * 0.01 + i * 2) * 0.008;
+      jf.vy += Math.cos(frameCount * 0.008 + i * 3) * 0.004;
+    } else if (jf.type === 'phantom') {
+      // Fades in/out, teleports short distances
+      if (Math.random() < 0.005) {
+        jf.x += (Math.random() - 0.5) * 100;
+        jf.y += (Math.random() - 0.5) * 60;
+      }
+      jf.vx += Math.sin(frameCount * 0.04 + i) * 0.02;
+      jf.vy += Math.cos(frameCount * 0.03 + i) * 0.02;
+    } else if (jf.type === 'mutant') {
+      // Erratic
+      if (Math.random() < 0.02) {
+        jf.vx = (Math.random() - 0.5) * cfg.speed * 2;
+        jf.vy = (Math.random() - 0.5) * cfg.speed;
+      }
+    } else if (jf.type === 'toxic') {
+      // Orbits in circles, leaves trail
+      jf.vx += Math.cos(frameCount * 0.03 + i * 5) * 0.04;
+      jf.vy += Math.sin(frameCount * 0.03 + i * 5) * 0.04;
+      if (Math.random() < 0.1) addParticle(jf.x, jf.y, '#66ff0044', 1, 0.5, 20, 2);
+    } else if (jf.type === 'abyssal') {
+      // Lurks, then lunges at player when close
+      const adx = player.x - jf.x, ady = player.y - jf.y;
+      const adist = Math.sqrt(adx*adx + ady*ady);
+      if (adist < 150 && adist > 5) {
+        jf.vx += (adx / adist) * 0.02;
+        jf.vy += (ady / adist) * 0.02;
+      } else {
+        jf.vx *= 0.95; jf.vy *= 0.95;
+      }
+    } else if (jf.type === 'golden') {
+      // Flees from player
+      const gdx = player.x - jf.x, gdy = player.y - jf.y;
+      const gdist = Math.sqrt(gdx*gdx + gdy*gdy);
+      if (gdist < 200 && gdist > 5) {
+        jf.vx -= (gdx / gdist) * 0.06;
+        jf.vy -= (gdy / gdist) * 0.06;
+      }
+      if (Math.random() < 0.02) {
+        jf.vx += (Math.random() - 0.5) * cfg.speed;
+        jf.vy += (Math.random() - 0.5) * cfg.speed;
+      }
+    } else if (jf.type === 'king') {
+      // Slow, majestic, pulsing aura
+      jf.vx += Math.sin(frameCount * 0.008 + i) * 0.01;
+      jf.vy += Math.cos(frameCount * 0.006 + i) * 0.008;
+    } else if (jf.type === 'explosive') {
+      // Chase player
+      const dx = player.x - jf.x;
+      const dy = player.y - jf.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < 200 && dist > 5) {
+        jf.vx += (dx / dist) * 0.03;
+        jf.vy += (dy / dist) * 0.03;
+      }
+      // Explode on contact
+      if (dist < 25 && player.invulnTimer <= 0) {
+        screenShake = 15;
+        playSound('explosion');
+        addParticle(jf.x, jf.y, '#ff4400', 20, 4, 30, 4);
+        const expDmg = Math.max(5, 20 - save.skills.depthArmor * 3);
+        player.oxygen -= expDmg;
+        player.invulnTimer = 60;
+        playSound('hurt');
+        addFloatingText(player.x, player.y - 20, `-${expDmg} O₂!`, '#ff4444');
+        jellyfish.splice(i, 1);
+        continue;
+      }
+    } else if (jf.type === 'rainbow') {
+      // Fast, changes direction often
+      if (Math.random() < 0.03) {
+        jf.vx = (Math.random() - 0.5) * cfg.speed * 2;
+        jf.vy = (Math.random() - 0.5) * cfg.speed * 2;
+      }
+    } else {
+      // Common - gentle drift
+      jf.vx += Math.sin(frameCount * 0.02 + i * 3) * 0.01;
+      jf.vy += Math.cos(frameCount * 0.015 + i * 5) * 0.005;
+    }
+
+    // Speed limit
+    const spd = Math.sqrt(jf.vx**2 + jf.vy**2);
+    if (spd > cfg.speed) {
+      jf.vx *= cfg.speed / spd;
+      jf.vy *= cfg.speed / spd;
+    }
+
+    jf.x += jf.vx;
+    jf.y += jf.vy;
+
+    // Jellyfish-rock collision: bounce off
+    const jColl = resolveRockCollision(jf.x, jf.y, cfg.size);
+    if (jColl.hit) {
+      const jdx = jColl.x - jf.x;
+      const jdy = jColl.y - jf.y;
+      jf.x = jColl.x;
+      jf.y = jColl.y;
+      if (Math.abs(jdx) > 0.5) jf.vx *= -0.8;
+      if (Math.abs(jdy) > 0.5) jf.vy *= -0.8;
+    }
+
+    // Remove if too far from camera
+    if (Math.abs(jf.x - camera.x - W/2) > W + 200 || Math.abs(jf.y - camera.y - H/2) > H + 200) {
+      jellyfish.splice(i, 1);
+    }
+  }
+
+  // Spawn jellyfish
+  if (frameCount % 30 === 0) {
+    spawnJellyfish();
+    spawnJellyfish();
+  }
+
+  // Resource collection (E key + magnet field auto-collect)
+  const magnetRange = save.skills.magnetField > 0 ? 60 + save.skills.magnetField * 30 : 0;
+  const collectRange = keys['KeyE'] ? 40 : magnetRange;
+  if (collectRange > 0) {
+    for (const r of resources) {
+      if (r.collected) continue;
+      const dist = Math.sqrt((player.x - r.x)**2 + (player.y - r.y)**2);
+      if (dist < collectRange) {
+        r.collected = true;
+        save.crystals++;
+        playSound('capture');
+        addParticle(r.x, r.y, '#44ffff', 8, 2, 20, 2);
+        addFloatingText(r.x, r.y - 10, '+1 💎', '#44ffff');
+        saveGame();
+      }
+    }
+  }
+
+  // Invuln timer
+  if (player.invulnTimer > 0) player.invulnTimer--;
+
+  // Camera
+  camera.targetX = player.x - W / 2;
+  camera.targetY = player.y - H / 2;
+  camera.x += (camera.targetX - camera.x) * 0.08;
+  camera.y += (camera.targetY - camera.y) * 0.08;
+
+  // Screen shake
+  if (screenShake > 0) {
+    screenShakeX = (Math.random() - 0.5) * screenShake;
+    screenShakeY = (Math.random() - 0.5) * screenShake;
+    screenShake *= 0.85;
+    if (screenShake < 0.5) screenShake = 0;
+  } else {
+    screenShakeX = 0;
+    screenShakeY = 0;
+  }
+
+  // Particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy -= 0.02;
+    p.life--;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  // Floating texts
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    const ft = floatingTexts[i];
+    ft.y -= 0.8;
+    ft.life--;
+    if (ft.life <= 0) floatingTexts.splice(i, 1);
+  }
+
+  // Ambient bubbles
+  spawnAmbientBubbles();
+  for (let i = ambientBubbles.length - 1; i >= 0; i--) {
+    const ab = ambientBubbles[i];
+    ab.y -= ab.speed;
+    ab.x += Math.sin(ab.wobble + frameCount * 0.05) * 0.3;
+    if (ab.y < camera.y - 50) ambientBubbles.splice(i, 1);
+  }
+
+  // Return to shop
+  if (keys['Escape']) {
+    returnToShop();
+  }
+  // Auto return at surface check
+  if (player.y < WATER_SURFACE_Y - 50 && player.vy < 0) {
+    returnToShop();
+  }
+}
+
+// ============================================================
+// DRAW DIVING
+// ============================================================
+function drawDiving() {
+  ctx.save();
+  ctx.translate(screenShakeX, screenShakeY);
+
+  const depth = Math.max(0, (camera.y - WATER_SURFACE_Y) / 10);
+
+  // Sky (if visible)
+  if (camera.y < WATER_SURFACE_Y) {
+    const skyGrad = ctx.createLinearGradient(0, -camera.y, 0, WATER_SURFACE_Y - camera.y);
+    skyGrad.addColorStop(0, '#87CEEB');
+    skyGrad.addColorStop(1, '#b0d8f0');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, Math.max(0, WATER_SURFACE_Y - camera.y));
+  }
+
+  // Water background
+  const waterTop = Math.max(0, WATER_SURFACE_Y - camera.y);
+  const bgGrad = ctx.createLinearGradient(0, waterTop, 0, H);
+  bgGrad.addColorStop(0, getDepthColor(depth));
+  bgGrad.addColorStop(1, getDepthColor(depth + H/10));
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, waterTop, W, H - waterTop);
+
+  // Water surface wave
+  if (camera.y < WATER_SURFACE_Y + 100) {
+    const surfY = WATER_SURFACE_Y - camera.y;
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let x = 0; x < W; x += 5) {
+      const wy = surfY + Math.sin(x * 0.02 + frameCount * 0.04) * 3;
+      if (x === 0) ctx.moveTo(x, wy);
+      else ctx.lineTo(x, wy);
+    }
+    ctx.stroke();
+  }
+
+  // Light rays
+  drawLightRays();
+
+  // Bioluminescence
+  drawBioluminescence();
+
+  // Decorations (behind entities)
+  for (const d of decorations) {
+    drawDecoration(d);
+  }
+
+  // Rock walls / obstacles
+  drawRockWalls();
+
+  // Resources
+  for (const r of resources) {
+    drawResource(r);
+  }
+
+  // Ambient bubbles
+  ctx.strokeStyle = 'rgba(200,230,255,0.3)';
+  ctx.lineWidth = 0.5;
+  for (const ab of ambientBubbles) {
+    ctx.beginPath();
+    ctx.arc(ab.x - camera.x, ab.y - camera.y, ab.size, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(200,230,255,0.08)';
+    ctx.fill();
+  }
+
+  // Bubbles (projectiles)
+  for (const b of bubbles) {
+    const bx = b.x - camera.x;
+    const by = b.y - camera.y;
+    const alpha = b.life / 60;
+    const critColor = b.isCrit ? '255,220,50' : '150,220,255';
+    ctx.strokeStyle = `rgba(${critColor},${alpha})`;
+    ctx.lineWidth = b.isCrit ? 2.5 : 1.5;
+    ctx.beginPath();
+    ctx.arc(bx, by, b.size * (b.isCrit ? 1.2 : 1), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(${critColor},${alpha * 0.25})`;
+    ctx.fill();
+    // Highlight
+    ctx.fillStyle = `rgba(255,255,255,${alpha * 0.5})`;
+    ctx.beginPath();
+    ctx.arc(bx - b.size * 0.3, by - b.size * 0.3, b.size * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Jellyfish
+  for (const jf of jellyfish) {
+    drawJellyfish(jf);
+  }
+
+  // Particles
+  for (const p of particles) {
+    const alpha = p.life / p.maxLife;
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = alpha;
+    ctx.fillRect(p.x - camera.x - p.size/2, p.y - camera.y - p.size/2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+
+  // Player
+  drawTurtle(player.x - camera.x, player.y - camera.y, false);
+
+  // Floating texts
+  drawFloatingTexts();
+
+  // HUD
+  drawHUD();
+
+  ctx.restore();
+}
+
+function drawFloatingTexts() {
+  for (const ft of floatingTexts) {
+    const alpha = ft.life / ft.maxLife;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = ft.color;
+    ctx.font = 'bold 13px monospace';
+    ctx.textAlign = 'center';
+    const fx = gameState === 'DIVING' ? ft.x - camera.x : ft.x;
+    const fy = gameState === 'DIVING' ? ft.y - camera.y : ft.y;
+    ctx.fillText(ft.text, fx, fy);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// TRANSITION
+// ============================================================
+function updateTransition() {
+  transitionAlpha += 0.04;
+  if (transitionAlpha >= 1) {
+    transitionAlpha = 1;
+  }
+  if (transitionAlpha >= 1) {
+    gameState = transitionTarget;
+    transitionAlpha = 0;
+    transitionTarget = '';
+  }
+}
+
+function drawTransition() {
+  // Draw underlying state first
+  if (transitionTarget === 'DIVING') {
+    drawShop();
+  } else {
+    drawDiving();
+  }
+  // Fade overlay
+  const alpha = transitionAlpha < 0.5 ? transitionAlpha * 2 : 2 - transitionAlpha * 2;
+  ctx.fillStyle = `rgba(0,0,0,${Math.max(0, alpha)})`;
+  ctx.fillRect(0, 0, W, H);
+
+  // Diving text
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#88ccff';
+  ctx.font = 'bold 24px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(transitionTarget === 'DIVING' ? '🐢 潜入深海...' : '🐢 返回商店...', W/2, H/2);
+  ctx.globalAlpha = 1;
+}
+
+// ============================================================
+// MAIN LOOP
+// ============================================================
+function gameLoop(timestamp) {
+  deltaTime = timestamp - lastTime || 16;
+  lastTime = timestamp;
+  frameCount++;
+
+  // Reset per-frame input
+  const wasSpacePressed = spacePressed;
+  const wasMouseClicked = mouseClicked;
+
+  ctx.clearRect(0, 0, W, H);
+
+  switch (gameState) {
+    case 'TITLE':
+      drawTitle();
+      break;
+    case 'SHOP':
+      drawShop();
+      break;
+    case 'DIVING':
+      updateDiving();
+      drawDiving();
+      break;
+    case 'TRANSITION':
+      updateTransition();
+      drawTransition();
+      break;
+  }
+
+  // Reset single-frame inputs at END of frame
+  spacePressed = false;
+  mouseClicked = false;
+
+  requestAnimationFrame(gameLoop);
+}
+
+// START
+requestAnimationFrame(gameLoop);
+
+</script>
+</body>
+</html>

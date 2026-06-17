@@ -1,0 +1,32 @@
+<view class="container">
+  <!-- 文章列表 -->
+  <view class="article-list">
+    <view class="article-item" wx:for="{{articleList}}" wx:key="id" bindtap="onArticleTap" data-id="{{item.id}}">
+      <image class="image" src="{{item.cover_image || '/images/n2.png'}}" mode="aspectFill"></image>
+      <view class="content">
+        <text class="title text-ellipsis-2">{{item.title}}</text>
+        <view class="meta">
+          <text class="tag">{{item.categoryName}}</text>
+          <text class="views">{{item.view_count}} 阅读</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 加载状态 -->
+  <view class="loading" wx:if="{{loading}}">
+    <icon type="loading" size="20"></icon>
+    <text class="text">加载中...</text>
+  </view>
+
+  <!-- 空状态 -->
+  <view class="empty" wx:if="{{!loading && articleList.length === 0}}">
+    <text class="icon">📚</text>
+    <text class="text">暂无文章</text>
+  </view>
+
+  <!-- 底部提示 -->
+  <view class="bottom-tip" wx:if="{{!hasMore && articleList.length > 0}}">
+    <text>没有更多了</text>
+  </view>
+</view>

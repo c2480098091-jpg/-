@@ -1,0 +1,57 @@
+<view class="container">
+  <!-- 标签栏 -->
+  <view class="tab-bar">
+    <view class="tab-item {{activeTab === 'species' ? 'active' : ''}}" bindtap="onTabChange" data-tab="species">
+      <text class="tab-icon">🐠</text>
+      <text class="tab-text">浏览物种</text>
+    </view>
+    <view class="tab-item {{activeTab === 'article' ? 'active' : ''}}" bindtap="onTabChange" data-tab="article">
+      <text class="tab-icon">📚</text>
+      <text class="tab-text">浏览文章</text>
+    </view>
+  </view>
+
+  <!-- 清空按钮 -->
+  <view class="clear-section" wx:if="{{history.length > 0}}">
+    <text class="clear-btn" bindtap="onClearHistory">🗑️ 清空浏览历史</text>
+  </view>
+
+  <!-- 列表 -->
+  <view class="list-container">
+    <!-- 物种历史 -->
+    <view class="species-list" wx:if="{{activeTab === 'species'}}">
+      <view class="list-item" wx:for="{{history}}" wx:key="id" bindtap="onSpeciesTap" data-id="{{item.id}}">
+        <image class="image" src="{{item.processedImages && item.processedImages[0] || '/images/n4.png'}}" mode="aspectFill"></image>
+        <view class="content">
+          <text class="title">{{item.name_cn}}</text>
+          <text class="subtitle">{{item.name_en}}</text>
+        </view>
+        <text class="time">{{item.created_at}}</text>
+      </view>
+    </view>
+
+    <!-- 文章历史 -->
+    <view class="article-list" wx:if="{{activeTab === 'article'}}">
+      <view class="list-item" wx:for="{{history}}" wx:key="id" bindtap="onArticleTap" data-id="{{item.id}}">
+        <image class="image" src="{{item.cover_image || '/images/n5.png'}}" mode="aspectFill"></image>
+        <view class="content">
+          <text class="title text-ellipsis-2">{{item.title}}</text>
+          <text class="subtitle">{{item.categoryName}}</text>
+        </view>
+        <text class="time">{{item.created_at}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 空状态 -->
+  <view class="empty" wx:if="{{!loading && history.length === 0}}">
+    <text class="icon">📜</text>
+    <text class="text">暂无浏览历史</text>
+  </view>
+
+  <!-- 加载状态 -->
+  <view class="loading" wx:if="{{loading}}">
+    <icon type="loading" size="20"></icon>
+    <text class="text">加载中...</text>
+  </view>
+</view>

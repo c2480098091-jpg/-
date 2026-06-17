@@ -1,0 +1,46 @@
+<view class="container">
+  <!-- 标题 -->
+  <view class="header">
+    <text class="title">📊 积分排行榜</text>
+    <text class="subtitle">看谁是珊瑚礁探索达人</text>
+  </view>
+
+  <!-- 排行榜列表 -->
+  <view class="leaderboard">
+    <!-- 前三名 -->
+    <view class="top-three">
+      <view class="top-item" wx:for="{{topThree}}" wx:key="id" data-index="{{index + 1}}">
+        <view class="top-rank rank-{{index + 1}}">{{index + 1}}</view>
+        <view class="top-avatar">
+          <image src="{{item.avatar || '/images/n1.png'}}" mode="aspectFill"></image>
+        </view>
+        <view class="top-info">
+          <text class="top-name">{{item.nickname}}</text>
+          <text class="top-points">{{item.points}} 积分</text>
+          <text class="top-species">收集 {{item.collected_species}} 物种</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 4-100名 -->
+    <view class="rank-list">
+      <view class="rank-item" wx:for="{{otherUsers}}" wx:key="id">
+        <text class="rank-num">{{item.rank}}</text>
+        <view class="rank-avatar">
+          <image src="{{item.avatar || '/images/n1.png'}}" mode="aspectFill"></image>
+        </view>
+        <view class="rank-info">
+          <text class="rank-name">{{item.nickname}}</text>
+          <text class="rank-points">{{item.points}} 积分</text>
+        </view>
+        <text class="rank-collected">{{item.collected_species}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 自己的排名 -->
+  <view class="my-rank" wx:if="{{myRank}}">
+    <text class="my-rank-num">我的排名: #{{myRank}}</text>
+    <text class="my-rank-points">{{myPoints}} 积分</text>
+  </view>
+</view>

@@ -1,0 +1,141 @@
+@import './variables.scss';
+
+// 全局样式
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #333;
+  background-color: #f5f7fa;
+}
+
+#app {
+  height: 100vh;
+}
+
+// 布局样式
+.app-wrapper {
+  display: flex;
+  height: 100%;
+}
+
+.main-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app-main {
+  flex: 1;
+  overflow-y: auto;
+  padding: $gap;
+  background-color: #f5f7fa;
+}
+
+// 卡片样式
+.el-card {
+  margin-bottom: $gap;
+  border-radius: 4px;
+  
+  .el-card__header {
+    padding: $small-gap $gap;
+    border-bottom: 1px solid #ebeef5;
+    font-weight: bold;
+  }
+}
+
+// 表格样式
+.el-table {
+  .el-button {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+}
+
+// 表单样式
+.el-form {
+  .el-input,
+  .el-textarea,
+  .el-select {
+    width: 100%;
+  }
+}
+
+// 分页样式
+.pagination-container {
+  margin-top: $gap;
+  text-align: right;
+}
+
+// 工具栏
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: $gap;
+  padding: $small-gap $gap;
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+}
+
+// 搜索栏
+.search-bar {
+  margin-bottom: $gap;
+  padding: $small-gap $gap;
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+}
+
+// 状态标签
+.status-tag {
+  &.success {
+    color: $success-color;
+    background: #f6ffed;
+    border-color: #b7eb8f;
+  }
+  
+  &.warning {
+    color: $warning-color;
+    background: #fffbe6;
+    border-color: #ffe58f;
+  }
+  
+  &.danger {
+    color: $error-color;
+    background: #fff1f0;
+    border-color: #ffccc7;
+  }
+  
+  &.info {
+    color: $info-color;
+    background: #e6f7ff;
+    border-color: #91d5ff;
+  }
+}
+
+// 文本溢出处理
+.text-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 链接样式
+.link {
+  color: $primary-color;
+  cursor: pointer;
+  text-decoration: none;
+  
+  &:hover {
+    text-decoration: underline;
+  }
+}

@@ -1,0 +1,28 @@
+<view class="container">
+  <!-- 标题 -->
+  <view class="header">
+    <text class="title">📂 生物分类</text>
+    <text class="subtitle">按分类浏览珊瑚礁生物</text>
+  </view>
+
+  <!-- 分类列表 -->
+  <view class="category-list">
+    <view class="category-card" wx:for="{{categories}}" wx:key="id" bindtap="onCategoryTap" data-id="{{item.id}}">
+      <view class="category-image">
+        <image src="{{item.image || '/images/n1.png'}}" mode="aspectFill"></image>
+        <view class="category-icon-overlay">{{item.icon || '🐠'}}</view>
+      </view>
+      <view class="category-info">
+        <text class="category-name">{{item.name}}</text>
+        <text class="category-desc">{{item.description || ''}}</text>
+      </view>
+      <text class="arrow">›</text>
+    </view>
+  </view>
+
+  <!-- 分类说明 -->
+  <view class="tips-card">
+    <text class="tips-title">💡 分类说明</text>
+    <text class="tips-content">南海珊瑚礁生物按生物分类学分为多个门、纲、目、科等分类单元。点击上方分类可查看对应类别的所有物种。</text>
+  </view>
+</view>

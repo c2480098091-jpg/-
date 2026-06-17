@@ -1,0 +1,177 @@
+.container {
+  min-height: 100vh;
+  background: #f5f7fa;
+  padding-bottom: 120rpx;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 120rpx 0;
+  color: #999;
+}
+
+.loading .text {
+  margin-left: 20rpx;
+}
+
+/* 图片轮播 */
+.image-swiper {
+  width: 100%;
+  height: 500rpx;
+  background: #000;
+}
+
+.swiper-image {
+  width: 100%;
+  height: 100%;
+}
+
+.image-placeholder {
+  width: 100%;
+  height: 500rpx;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.placeholder-image {
+  width: 100%;
+  height: 100%;
+}
+
+/* 信息卡片 */
+.info-card {
+  background: #fff;
+  padding: 40rpx 30rpx;
+  margin-bottom: 20rpx;
+}
+
+.name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+
+.name-cn {
+  font-size: 40rpx;
+  font-weight: bold;
+  color: #333;
+}
+
+.protection-tag .tag {
+  padding: 6rpx 16rpx;
+  background: #fff1f0;
+  color: #f5222d;
+  border-radius: 8rpx;
+  font-size: 22rpx;
+}
+
+.name-en {
+  display: block;
+  font-size: 28rpx;
+  color: #666;
+  margin-bottom: 8rpx;
+}
+
+.name-latin {
+  display: block;
+  font-size: 24rpx;
+  color: #999;
+  font-style: italic;
+  margin-bottom: 20rpx;
+}
+
+.meta-row {
+  display: flex;
+  padding: 16rpx 0;
+  border-top: 1rpx solid #f0f0f0;
+}
+
+.meta-row .label {
+  width: 140rpx;
+  flex-shrink: 0;
+  font-size: 26rpx;
+  color: #999;
+}
+
+.meta-row .value {
+  flex: 1;
+  font-size: 26rpx;
+  color: #333;
+}
+
+/* 详细信息卡片 */
+.detail-card {
+  background: #fff;
+  padding: 40rpx 30rpx;
+  margin-bottom: 20rpx;
+}
+
+.section {
+  margin-bottom: 40rpx;
+}
+
+.section:last-child {
+  margin-bottom: 0;
+}
+
+.section-title {
+  display: block;
+  font-size: 32rpx;
+  font-weight: bold;
+  color: #333;
+  margin-bottom: 20rpx;
+}
+
+.section .content {
+  display: block;
+  font-size: 28rpx;
+  color: #666;
+  line-height: 2;
+}
+
+/* 操作栏 */
+.action-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #fff;
+  padding: 20rpx 30rpx;
+  display: flex;
+  gap: 20rpx;
+  box-shadow: 0 -4rpx 20rpx rgba(0, 0, 0, 0.1);
+}
+
+.btn-collect,
+.btn-share {
+  flex: 1;
+  height: 80rpx;
+  line-height: 80rpx;
+  border-radius: 40rpx;
+  font-size: 28rpx;
+  border: none;
+}
+
+.btn-collect {
+  background: #fff;
+  color: #faad14;
+  border: 2rpx solid #faad14;
+}
+
+.btn-collect:active {
+  background: #fffbe6;
+}
+
+.btn-share {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #fff;
+}
+
+.btn-share:active {
+  opacity: 0.8;
+}

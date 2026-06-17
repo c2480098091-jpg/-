@@ -1,0 +1,61 @@
+<view class="container">
+  <!-- 搜索框 -->
+  <view class="search-section">
+    <input 
+      class="search-input" 
+      placeholder="搜索珊瑚礁生物..." 
+      value="{{keyword}}"
+      bindinput="onInput"
+      bindconfirm="onSearch"
+      focus="{{true}}"
+    />
+    <view class="search-btn" bindtap="onSearch">🔍</view>
+  </view>
+
+  <!-- 搜索历史 -->
+  <view class="history-section" wx:if="{{!keyword && history.length > 0}}">
+    <view class="history-header">
+      <text class="history-title">搜索历史</text>
+      <text class="clear-btn" bindtap="onClearHistory">清空</text>
+    </view>
+    <view class="history-tags">
+      <text class="history-tag" wx:for="{{history}}" wx:key="*this" bindtap="onHistoryTap" data-keyword="{{item}}">{{item}}</text>
+    </view>
+  </view>
+
+  <!-- 热门搜索 -->
+  <view class="hot-section" wx:if="{{!keyword}}">
+    <text class="section-title">🔥 热门搜索</text>
+    <view class="hot-tags">
+      <text class="hot-tag" wx:for="{{hotKeywords}}" wx:key="*this" bindtap="onHotTap" data-keyword="{{item}}">{{item}}</text>
+    </view>
+  </view>
+
+  <!-- 搜索结果 -->
+  <view class="result-section" wx:if="{{keyword && results.length > 0}}">
+    <text class="result-title">找到 {{results.length}} 个结果</text>
+    <view class="result-list">
+      <view class="result-item" wx:for="{{results}}" wx:key="id" bindtap="onResultTap" data-id="{{item.id}}">
+        <image class="result-image" src="{{item.processedImages && item.processedImages[0] || '/images/n3.png'}}" mode="aspectFill"></image>
+        <view class="result-content">
+          <text class="result-name">{{item.name_cn}}</text>
+          <text class="result-en">{{item.name_en}}</text>
+          <text class="result-category">{{item.category_name}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 空结果 -->
+  <view class="empty-result" wx:if="{{keyword && results.length === 0 && !loading}}">
+    <text class="empty-icon">🔍</text>
+    <text class="empty-text">没有找到 "{{keyword}}" 相关的物种</text>
+    <text class="empty-tips">试试其他关键词</text>
+  </view>
+
+  <!-- 加载状态 -->
+  <view class="loading" wx:if="{{loading}}">
+    <icon type="loading" size="20"></icon>
+    <text class="text">搜索中...</text>
+  </view>
+</view>

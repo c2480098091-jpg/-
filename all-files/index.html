@@ -1,0 +1,1412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>龟龟潜海记</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#000; overflow:hidden; font-family:'Segoe UI',sans-serif; }
+canvas { display:block; }
+.overlay {
+  position:fixed; top:0; left:0; width:100%; height:100%;
+  background:rgba(0,20,40,0.92); display:flex; flex-direction:column;
+  align-items:center; justify-content:center; z-index:100; color:#e0f0ff;
+}
+.overlay.hidden { display:none; }
+#hud {
+  position:fixed; top:0; left:0; width:100%; padding:10px 20px;
+  display:flex; justify-content:space-between; align-items:flex-start;
+  z-index:50; pointer-events:none; color:#fff; font-size:14px;
+}
+#hud > div { pointer-events:auto; }
+.hud-left, .hud-right { display:flex; flex-direction:column; gap:6px; }
+.hud-bar {
+  width:200px; height:18px; background:rgba(0,0,0,0.5);
+  border:1px solid rgba(255,255,255,0.3); border-radius:9px; overflow:hidden;
+}
+.hud-bar-fill { height:100%; border-radius:9px; transition:width 0.3s; }
+.o2-fill { background:linear-gradient(90deg,#00aaff,#00ddff); }
+.depth-fill { background:linear-gradient(90deg,#ff6600,#ffaa00); }
+.btn {
+  padding:8px 20px; margin:5px; border:2px solid #4de; background:rgba(0,80,120,0.7);
+  color:#fff; border-radius:8px; cursor:pointer; font-size:15px; transition:0.2s;
+}
+.btn:hover { background:rgba(0,120,180,0.9); transform:scale(1.05); }
+.btn:disabled { opacity:0.4; cursor:default; transform:none; }
+.shop-grid, .upgrade-grid, .skill-grid {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr));
+  gap:12px; max-width:900px; width:90%; max-height:60vh; overflow-y:auto;
+  padding:10px;
+}
+.card {
+  background:rgba(0,40,70,0.8); border:1px solid #4de; border-radius:10px;
+  padding:14px; text-align:center; transition:0.2s;
+}
+.card:hover { border-color:#8ef; background:rgba(0,60,100,0.9); }
+h2 { margin:15px 0; font-size:26px; color:#4de; text-shadow:0 0 10px rgba(0,150,255,0.5); }
+h3 { color:#8ef; margin-bottom:8px; }
+.currency { display:flex; gap:20px; justify-content:center; margin:10px 0; font-size:18px; }
+.gold { color:#ffd700; }
+.diamond { color:#b9f2ff; }
+.start-title {
+  font-size:52px; color:#4de; text-shadow:0 0 30px rgba(0,150,255,0.6);
+  margin-bottom:20px; font-weight:bold;
+}
+.start-sub { font-size:18px; margin-bottom:30px; opacity:0.8; }
+.rarity-common { color:#aaa; }
+.rarity-uncommon { color:#55ff55; }
+.rarity-rare { color:#5599ff; }
+.rarity-epic { color:#aa55ff; }
+.rarity-legendary { color:#ffaa00; }
+.backpack-list {
+  max-height:50vh; overflow-y:auto; width:80%; max-width:600px;
+}
+.bp-item {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:8px 14px; margin:4px 0; background:rgba(0,40,70,0.6);
+  border-radius:6px; border:1px solid rgba(77,221,238,0.3);
+}
+.skill-node {
+  position:relative; padding:12px; text-align:center;
+  background:rgba(0,40,70,0.8); border:2px solid #555;
+  border-radius:10px; cursor:pointer; transition:0.2s;
+}
+.skill-node.unlocked { border-color:#4de; background:rgba(0,80,120,0.6); }
+.skill-node.available { border-color:#8ef; }
+.mini-map {
+  position:fixed; bottom:10px; right:10px; width:160px; height:120px;
+  background:rgba(0,20,40,0.7); border:1px solid #4de; border-radius:6px;
+  z-index:50;
+}
+.tooltip {
+  position:absolute; background:rgba(0,20,40,0.95); border:1px solid #4de;
+  padding:8px 12px; border-radius:6px; font-size:13px; z-index:200;
+  pointer-events:none; max-width:220px;
+}
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<!-- UI Overlays -->
+<div id="hud"></div>
+<div id="shopOverlay" class="overlay hidden"></div>
+<div id="upgradeOverlay" class="overlay hidden"></div>
+<div id="skillOverlay" class="overlay hidden"></div>
+<div id="backpackOverlay" class="overlay hidden"></div>
+<div id="startScreen" class="overlay"></div>
+
+<script>
+// === AUDIO SYSTEM ===
+const AudioSys = {
+  ctx: null,
+  init() {
+    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  },
+  resume() { if(this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+  play(type, freq, dur, vol=0.15) {
+    if(!this.ctx) return;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, this.ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(); o.stop(this.ctx.currentTime + dur);
+  },
+  bubble() { this.play('sine', 800 + Math.random()*400, 0.15, 0.1); },
+  capture() {
+    this.play('sine', 600, 0.1, 0.12);
+    setTimeout(() => this.play('sine', 900, 0.15, 0.12), 80);
+    setTimeout(() => this.play('sine', 1200, 0.2, 0.1), 160);
+  },
+  hit() { this.play('sawtooth', 150, 0.2, 0.1); },
+  buy() { this.play('sine', 523, 0.1, 0.1); setTimeout(()=>this.play('sine',659,0.1,0.1),80); setTimeout(()=>this.play('sine',784,0.15,0.1),160); },
+  warn() { this.play('square', 300, 0.3, 0.08); setTimeout(()=>this.play('square',200,0.3,0.08),300); },
+  dive() { const o=this.ctx.createOscillator(),g=this.ctx.createGain(); o.type='sine'; o.frequency.setValueAtTime(400,this.ctx.currentTime); o.frequency.exponentialRampToValueAtTime(100,this.ctx.currentTime+0.5); g.gain.setValueAtTime(0.08,this.ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001,this.ctx.currentTime+0.5); o.connect(g);g.connect(this.ctx.destination);o.start();o.stop(this.ctx.currentTime+0.5); },
+  sell() { this.play('triangle', 700, 0.08, 0.1); setTimeout(()=>this.play('triangle',880,0.12,0.1),70); },
+  levelup() { [523,659,784,1047].forEach((f,i)=>setTimeout(()=>this.play('sine',f,0.2,0.12),i*100)); }
+};
+
+// === GAME CONSTANTS ===
+const WORLD_W = 3200, WORLD_H = 4800;
+const TILE = 40;
+const COLS = WORLD_W / TILE, ROWS = WORLD_H / TILE;
+const SURFACE_Y = 200;
+const DEPTH_ZONES = [
+  { name:'浅水区', minY:200, maxY:1200, color:'#0a3d6b', unlockLevel:0 },
+  { name:'中层区', minY:1200, maxY:2400, color:'#072d54', unlockLevel:1 },
+  { name:'深水区', minY:2400, maxY:3600, color:'#041e3d', unlockLevel:2 },
+  { name:'深渊区', minY:3600, maxY:4800, color:'#020e1f', unlockLevel:3 }
+];
+const JELLY_TYPES = [
+  { name:'蓝水母', color:'#44aaff', glow:'#2288dd', size:14, speed:0.6, hp:1, value:5, diamondChance:0, rarity:'common', behavior:'wander', zone:0 },
+  { name:'绿水母', color:'#44ff88', glow:'#22dd66', size:16, speed:0.8, hp:1, value:8, diamondChance:0, rarity:'common', behavior:'wander', zone:0 },
+  { name:'粉水母', color:'#ff66aa', glow:'#dd4488', size:15, speed:1.0, hp:2, value:15, diamondChance:0.05, rarity:'uncommon', behavior:'flee', zone:0 },
+  { name:'紫水母', color:'#aa66ff', glow:'#8844dd', size:18, speed:0.7, hp:2, value:20, diamondChance:0.08, rarity:'uncommon', behavior:'wander', zone:1 },
+  { name:'电击水母', color:'#ffff44', glow:'#dddd22', size:20, speed:1.2, hp:3, value:35, diamondChance:0.1, rarity:'rare', behavior:'chase', zone:1 },
+  { name:'幽灵水母', color:'#aaeeff', glow:'#88ccdd', size:17, speed:1.5, hp:2, value:50, diamondChance:0.15, rarity:'rare', behavior:'flee', zone:1 },
+  { name:'熔岩水母', color:'#ff4422', glow:'#dd2200', size:22, speed:0.9, hp:4, value:80, diamondChance:0.2, rarity:'epic', behavior:'chase', zone:2 },
+  { name:'棱镜水母', color:'#ff88ff', glow:'#dd66dd', size:19, speed:1.3, hp:3, value:100, diamondChance:0.25, rarity:'epic', behavior:'flee', zone:2 },
+  { name:'深渊水母', color:'#223355', glow:'#112244', size:26, speed:0.5, hp:6, value:200, diamondChance:0.35, rarity:'legendary', behavior:'chase', zone:3 },
+  { name:'虹光水母', color:'rainbow', glow:'#ffffff', size:24, speed:1.8, hp:5, value:500, diamondChance:0.5, rarity:'legendary', behavior:'flee', zone:3 }
+];
+const UPGRADES = [
+  { id:'oxygen', name:'氧气罐', desc:'增加最大氧气量', baseCost:50, costMul:1.8, maxLvl:10, icon:'🫧' },
+  { id:'speed', name:'推进器', desc:'提高移动速度', baseCost:80, costMul:2.0, maxLvl:8, icon:'🚀' },
+  { id:'bubble', name:'泡泡枪', desc:'加快射击速度', baseCost:100, costMul:1.9, maxLvl:8, icon:'🔫' },
+  { id:'backpack', name:'背包扩容', desc:'增加背包容量', baseCost:120, costMul:2.2, maxLvl:8, icon:'🎒' },
+  { id:'depth', name:'深度许可', desc:'解锁更深区域', baseCost:300, costMul:3.0, maxLvl:3, icon:'⬇️' }
+];
+const SKILLS = [
+  { id:'doubleCatch', name:'双倍捕获', desc:'有25%几率一次捕获两只', cost:200, costType:'diamond', req:[], icon:'✌️' },
+  { id:'piercing', name:'穿透泡泡', desc:'泡泡可穿透多个目标', cost:150, costType:'diamond', req:[], icon:'💥' },
+  { id:'crit', name:'暴击泡泡', desc:'20%几率造成双倍伤害', cost:180, costType:'diamond', req:['piercing'], icon:'⚡' },
+  { id:'magnet', name:'磁力场', desc:'自动吸引附近水母', cost:250, costType:'diamond', req:['doubleCatch'], icon:'🧲' },
+  { id:'radar', name:'雷达', desc:'显示稀有水母位置', cost:120, costType:'diamond', req:[], icon:'📡' },
+  { id:'shield', name:'护盾', desc:'抵挡一次电击伤害', cost:200, costType:'diamond', req:['radar'], icon:'🛡️' },
+  { id:'oxygenSaver', name:'节氧术', desc:'氧气消耗减少30%', cost:160, costType:'diamond', req:[], icon:'🌬️' },
+  { id:'treasure', name:'寻宝术', desc:'水母卖价提高20%', cost:220, costType:'diamond', req:['oxygenSaver'], icon:'💎' }
+];
+
+// === GAME STATE ===
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let W, H;
+function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize); resize();
+
+let gameState = 'start'; // start, playing, shop, upgrade, skill, backpack, dead
+let cam = { x: 0, y: 0 };
+let keys = {};
+let mouse = { x: 0, y: 0 };
+let lastShot = 0;
+let particles = [];
+let floatingTexts = [];
+let gameTime = 0;
+let o2WarnPlayed = false;
+
+const defaultSave = {
+  gold: 0, diamonds: 0,
+  upgrades: { oxygen:0, speed:0, bubble:0, backpack:0, depth:0 },
+  skills: {},
+  totalCaught: 0, totalSold: 0
+};
+
+let save = JSON.parse(JSON.stringify(defaultSave));
+let backpack = [];
+let player = null;
+let bubbles = [];
+let jellies = [];
+let rocks = []; // terrain tiles: {x,y,w,h}
+let decorations = []; // seaweed, coral etc
+
+// === TERRAIN GENERATION ===
+function generateTerrain() {
+  rocks = [];
+  decorations = [];
+  const grid = Array.from({length:ROWS}, ()=>Array(COLS).fill(0));
+
+  // Borders
+  for(let c=0;c<COLS;c++) { grid[0][c]=1; grid[ROWS-1][c]=1; }
+  for(let r=0;r<ROWS;r++) { grid[r][0]=1; grid[r][COLS-1]=1; }
+
+  // Surface floor (first few rows above water are clear)
+  for(let c=0;c<COLS;c++) for(let r=0;r<Math.floor(SURFACE_Y/TILE);r++) grid[r][c]=0;
+
+  // Generate cave-like terrain using cellular automata
+  // Initial random fill (below surface)
+  const startRow = Math.floor(SURFACE_Y/TILE)+1;
+  for(let r=startRow;r<ROWS-1;r++) {
+    for(let c=1;c<COLS-1;c++) {
+      const depthFactor = (r - startRow) / (ROWS - startRow);
+      const fillChance = 0.32 + depthFactor * 0.08;
+      if(Math.random() < fillChance) grid[r][c] = 1;
+    }
+  }
+
+  // Cellular automata smoothing
+  for(let iter=0; iter<4; iter++) {
+    const ng = grid.map(r=>[...r]);
+    for(let r=startRow;r<ROWS-1;r++) {
+      for(let c=1;c<COLS-1;c++) {
+        let walls=0;
+        for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++) {
+          if(dr===0&&dc===0) continue;
+          const nr=r+dr, nc=c+dc;
+          if(nr<0||nr>=ROWS||nc<0||nc>=COLS) walls++;
+          else walls += grid[nr][nc];
+        }
+        ng[r][c] = walls >= 5 ? 1 : walls <= 2 ? 0 : grid[r][c];
+      }
+    }
+    for(let r=startRow;r<ROWS-1;r++) for(let c=1;c<COLS-1;c++) grid[r][c]=ng[r][c];
+  }
+
+  // Ensure spawn area is clear
+  const spawnR = Math.floor(SURFACE_Y/TILE)+1;
+  const spawnC = Math.floor(COLS/2);
+  for(let dr=-3;dr<=3;dr++) for(let dc=-3;dc<=3;dc++) {
+    const r=spawnR+dr, c=spawnC+dc;
+    if(r>=0&&r<ROWS&&c>=0&&c<COLS) grid[r][c]=0;
+  }
+
+  // Ensure vertical corridors every ~15 columns
+  for(let c=5;c<COLS-5;c+=12) {
+    for(let r=startRow;r<ROWS-1;r++) {
+      grid[r][c]=0; grid[r][c+1]=0;
+    }
+  }
+
+  // Convert to rock objects
+  for(let r=0;r<ROWS;r++) {
+    for(let c=0;c<COLS;c++) {
+      if(grid[r][c]) rocks.push({x:c*TILE, y:r*TILE, w:TILE, h:TILE});
+    }
+  }
+
+  // Decorations (seaweed)
+  for(let i=0;i<80;i++) {
+    const c = 2+Math.floor(Math.random()*(COLS-4));
+    for(let r=ROWS-2;r>startRow;r--) {
+      if(grid[r][c]===1 && r>0 && grid[r-1][c]===0) {
+        decorations.push({x:c*TILE+TILE/2, y:r*TILE, type:'seaweed',
+          h:30+Math.random()*50, phase:Math.random()*Math.PI*2,
+          color:`hsl(${120+Math.random()*40},60%,${30+Math.random()*20}%)`});
+        break;
+      }
+    }
+  }
+}
+
+// === JELLYFISH SYSTEM ===
+function getMaxDepthY() {
+  const lvl = save.upgrades.depth;
+  if(lvl >= DEPTH_ZONES.length) return WORLD_H;
+  return DEPTH_ZONES[lvl].maxY;
+}
+
+function spawnJelly() {
+  const maxY = getMaxDepthY();
+  const eligible = JELLY_TYPES.filter(j => {
+    const zone = DEPTH_ZONES[j.zone];
+    return zone && zone.minY < maxY;
+  });
+  if(!eligible.length) return null;
+
+  // Weighted random by rarity
+  const weights = { common:10, uncommon:5, rare:2, epic:0.8, legendary:0.2 };
+  let total = eligible.reduce((s,j)=>s+(weights[j.rarity]||1),0);
+  let r = Math.random()*total;
+  let type = eligible[0];
+  for(const j of eligible) {
+    r -= (weights[j.rarity]||1);
+    if(r<=0) { type=j; break; }
+  }
+
+  const zone = DEPTH_ZONES[type.zone];
+  let x, y, attempts=0;
+  do {
+    x = TILE*2 + Math.random()*(WORLD_W - TILE*4);
+    y = zone.minY + Math.random()*(Math.min(zone.maxY, maxY) - zone.minY);
+    attempts++;
+  } while(attempts < 20 && rocks.some(rk => rectsOverlap(x-type.size,y-type.size,type.size*2,type.size*2, rk.x,rk.y,rk.w,rk.h)));
+
+  return {
+    x, y, type,
+    vx: (Math.random()-0.5)*type.speed,
+    vy: (Math.random()-0.5)*type.speed,
+    hp: type.hp,
+    maxHp: type.hp,
+    phase: Math.random()*Math.PI*2,
+    stunTime: 0,
+    pulsePhase: Math.random()*Math.PI*2,
+    fleeing: false,
+    chasing: false
+  };
+}
+
+function updateJellies(dt) {
+  const maxCount = 25 + save.upgrades.depth * 10;
+  if(jellies.length < maxCount && Math.random() < 0.02) {
+    const j = spawnJelly();
+    if(j) jellies.push(j);
+  }
+
+  const magnetRange = save.skills.magnet ? 200 : 0;
+
+  for(let i=jellies.length-1; i>=0; i--) {
+    const j = jellies[i];
+    j.phase += dt * 2;
+    j.pulsePhase += dt * 3;
+
+    if(j.stunTime > 0) { j.stunTime -= dt; continue; }
+
+    const dx = player.x - j.x, dy = player.y - j.y;
+    const dist = Math.sqrt(dx*dx+dy*dy);
+    const t = j.type;
+
+    if(t.behavior === 'chase' && dist < 300) {
+      j.vx += (dx/dist) * t.speed * 0.03;
+      j.vy += (dy/dist) * t.speed * 0.03;
+    } else if(t.behavior === 'flee' && dist < 200) {
+      j.vx -= (dx/dist) * t.speed * 0.05;
+      j.vy -= (dy/dist) * t.speed * 0.05;
+    } else {
+      // Wander
+      j.vx += (Math.random()-0.5)*0.1;
+      j.vy += (Math.random()-0.5)*0.1;
+    }
+
+    // Magnet pull
+    if(magnetRange && dist < magnetRange && dist > 30) {
+      j.vx += (dx/dist) * 0.5;
+      j.vy += (dy/dist) * 0.5;
+    }
+
+    const spd = Math.sqrt(j.vx*j.vx+j.vy*j.vy);
+    if(spd > t.speed*2) { j.vx *= t.speed*2/spd; j.vy *= t.speed*2/spd; }
+
+    j.x += j.vx; j.y += j.vy;
+
+    // Bounce off rocks
+    for(const rk of rocks) {
+      if(rectsOverlap(j.x-t.size,j.y-t.size,t.size*2,t.size*2, rk.x,rk.y,rk.w,rk.h)) {
+        const cx=rk.x+rk.w/2, cy=rk.y+rk.h/2;
+        const rx=j.x-cx, ry=j.y-cy;
+        if(Math.abs(rx)>Math.abs(ry)) { j.vx=-j.vx; j.x+=rx>0?2:-2; }
+        else { j.vy=-j.vy; j.y+=ry>0?2:-2; }
+      }
+    }
+
+    // Keep in bounds
+    j.x = Math.max(TILE+t.size, Math.min(WORLD_W-TILE-t.size, j.x));
+    j.y = Math.max(SURFACE_Y+t.size, Math.min(WORLD_H-TILE-t.size, j.y));
+
+    // Remove if too far from player
+    if(Math.abs(j.x-player.x)>W*2 && Math.abs(j.y-player.y)>H*2) {
+      jellies.splice(i,1);
+    }
+  }
+}
+
+// === PLAYER & CONTROLS ===
+function createPlayer() {
+  return {
+    x: WORLD_W/2, y: SURFACE_Y + 80,
+    vx: 0, vy: 0,
+    facing: 1, // 1=right, -1=left
+    oxygen: getMaxOxygen(),
+    maxOxygen: getMaxOxygen(),
+    swimPhase: 0,
+    invincible: 0,
+    shieldActive: !!save.skills.shield
+  };
+}
+function getMaxOxygen() { return 100 + save.upgrades.oxygen * 30; }
+function getPlayerSpeed() { return 3 + save.upgrades.speed * 0.6; }
+function getShootCooldown() { return Math.max(150, 500 - save.upgrades.bubble * 50); }
+function getBackpackSize() { return 5 + save.upgrades.backpack * 3; }
+
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if(e.key === ' ') e.preventDefault();
+  if(e.key.startsWith('Arrow')) e.preventDefault();
+  AudioSys.resume();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+canvas.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+canvas.addEventListener('mousedown', e => { AudioSys.resume(); if(gameState==='playing') shootBubble(); });
+
+function updatePlayer(dt) {
+  const spd = getPlayerSpeed();
+  let ax=0, ay=0;
+  if(keys['w']||keys['arrowup']) ay=-1;
+  if(keys['s']||keys['arrowdown']) ay=1;
+  if(keys['a']||keys['arrowleft']) { ax=-1; player.facing=-1; }
+  if(keys['d']||keys['arrowright']) { ax=1; player.facing=1; }
+
+  if(ax||ay) {
+    const len = Math.sqrt(ax*ax+ay*ay);
+    player.vx += (ax/len)*spd*0.15;
+    player.vy += (ay/len)*spd*0.15;
+    player.swimPhase += dt*8;
+  }
+
+  // Space to shoot
+  if(keys[' ']) shootBubble();
+
+  // Friction
+  player.vx *= 0.92;
+  player.vy *= 0.92;
+
+  // Clamp speed
+  const v = Math.sqrt(player.vx*player.vx+player.vy*player.vy);
+  if(v > spd) { player.vx *= spd/v; player.vy *= spd/v; }
+
+  const nx = player.x + player.vx;
+  const ny = player.y + player.vy;
+  const ps = 16; // player half-size
+
+  // Collision with rocks
+  let canMoveX = true, canMoveY = true;
+  for(const rk of rocks) {
+    if(rectsOverlap(nx-ps,player.y-ps,ps*2,ps*2, rk.x,rk.y,rk.w,rk.h)) canMoveX=false;
+    if(rectsOverlap(player.x-ps,ny-ps,ps*2,ps*2, rk.x,rk.y,rk.w,rk.h)) canMoveY=false;
+  }
+
+  if(canMoveX) player.x = nx; else player.vx = 0;
+  if(canMoveY) player.y = ny; else player.vy = 0;
+
+  // Keep in bounds
+  player.x = Math.max(TILE+ps, Math.min(WORLD_W-TILE-ps, player.x));
+  player.y = Math.max(ps, Math.min(WORLD_H-TILE-ps, player.y));
+
+  // Max depth
+  const maxY = getMaxDepthY();
+  if(player.y > maxY - 40) { player.y = maxY - 40; player.vy = 0; }
+
+  // Above surface
+  if(player.y < SURFACE_Y) {
+    player.oxygen = Math.min(player.maxOxygen, player.oxygen + dt * 50);
+    o2WarnPlayed = false;
+  }
+
+  if(player.invincible > 0) player.invincible -= dt;
+
+  // Chase jelly collision (damage)
+  for(const j of jellies) {
+    if(j.type.behavior==='chase' && j.stunTime<=0) {
+      const dx=player.x-j.x, dy=player.y-j.y;
+      if(Math.sqrt(dx*dx+dy*dy) < 28) {
+        if(player.invincible <= 0) {
+          if(player.shieldActive) {
+            player.shieldActive = false;
+            player.invincible = 1;
+            addFloatingText(player.x, player.y-30, '护盾抵挡!', '#4de');
+            AudioSys.hit();
+          } else {
+            player.oxygen -= 15;
+            player.invincible = 1;
+            AudioSys.hit();
+            addFloatingText(player.x, player.y-30, '-15 O₂', '#ff4444');
+          }
+        }
+      }
+    }
+  }
+}
+
+// === BUBBLE SYSTEM ===
+function shootBubble() {
+  const now = Date.now();
+  if(now - lastShot < getShootCooldown()) return;
+  lastShot = now;
+
+  // Direction toward mouse (world coords)
+  const mx = mouse.x + cam.x, my = mouse.y + cam.y;
+  const dx = mx - player.x, dy = my - player.y;
+  const len = Math.sqrt(dx*dx+dy*dy) || 1;
+  const speed = 7;
+
+  bubbles.push({
+    x: player.x, y: player.y,
+    vx: (dx/len)*speed, vy: (dy/len)*speed,
+    life: 1.5,
+    piercing: !!save.skills.piercing,
+    hitSet: new Set()
+  });
+  AudioSys.bubble();
+}
+
+function updateBubbles(dt) {
+  for(let i=bubbles.length-1;i>=0;i--) {
+    const b = bubbles[i];
+    b.x += b.vx; b.y += b.vy;
+    b.life -= dt;
+
+    // Hit rock
+    let hitRock = false;
+    for(const rk of rocks) {
+      if(b.x>rk.x && b.x<rk.x+rk.w && b.y>rk.y && b.y<rk.y+rk.h) { hitRock=true; break; }
+    }
+    if(hitRock || b.life<=0) { bubbles.splice(i,1); continue; }
+
+    // Hit jelly
+    for(let ji=jellies.length-1;ji>=0;ji--) {
+      const j = jellies[ji];
+      if(b.hitSet.has(ji)) continue;
+      const dx=b.x-j.x, dy=b.y-j.y;
+      if(Math.sqrt(dx*dx+dy*dy) < j.type.size+8) {
+        let dmg = 1;
+        if(save.skills.crit && Math.random()<0.2) { dmg=2; addFloatingText(j.x,j.y-20,'暴击!','#ffff00'); }
+        j.hp -= dmg;
+        j.stunTime = 0.3;
+        b.hitSet.add(ji);
+
+        if(j.hp <= 0) {
+          // Capture
+          if(backpack.length < getBackpackSize()) {
+            backpack.push({ type: j.type, caughtAt: Date.now() });
+            save.totalCaught++;
+            AudioSys.capture();
+            addFloatingText(j.x, j.y-20, `捕获 ${j.type.name}!`, j.type.color);
+
+            // Double catch
+            if(save.skills.doubleCatch && Math.random()<0.25 && backpack.length < getBackpackSize()) {
+              backpack.push({ type: j.type, caughtAt: Date.now() });
+              save.totalCaught++;
+              addFloatingText(j.x, j.y-35, '双倍捕获!', '#ffdd00');
+            }
+
+            // Particles
+            for(let p=0;p<8;p++) {
+              particles.push({
+                x:j.x, y:j.y,
+                vx:(Math.random()-0.5)*4, vy:(Math.random()-0.5)*4,
+                life:0.5, color:j.type.color, size:3
+              });
+            }
+          } else {
+            addFloatingText(j.x, j.y-20, '背包已满!', '#ff6666');
+          }
+          jellies.splice(ji,1);
+        }
+
+        if(!b.piercing) { bubbles.splice(i,1); break; }
+      }
+    }
+  }
+}
+
+// === COLLISION DETECTION ===
+function rectsOverlap(x1,y1,w1,h1,x2,y2,w2,h2) {
+  return x1<x2+w2 && x1+w1>x2 && y1<y2+h2 && y1+h1>y2;
+}
+
+// === OXYGEN SYSTEM ===
+function updateOxygen(dt) {
+  if(player.y < SURFACE_Y) return; // Above surface, handled in updatePlayer
+
+  const depthRatio = (player.y - SURFACE_Y) / (WORLD_H - SURFACE_Y);
+  let rate = 3 + depthRatio * 8; // faster at depth
+
+  if(save.skills.oxygenSaver) rate *= 0.7;
+
+  player.oxygen -= rate * dt;
+  player.maxOxygen = getMaxOxygen();
+
+  if(player.oxygen < player.maxOxygen * 0.25 && !o2WarnPlayed) {
+    AudioSys.warn();
+    o2WarnPlayed = true;
+  }
+
+  if(player.oxygen <= 0) {
+    player.oxygen = 0;
+    onOxygenDepleted();
+  }
+}
+
+function onOxygenDepleted() {
+  // Lose half backpack
+  const loseCount = Math.floor(backpack.length / 2);
+  if(loseCount > 0) {
+    backpack.splice(0, loseCount);
+    addFloatingText(player.x, player.y-40, `失去了 ${loseCount} 只水母!`, '#ff4444');
+  }
+  // Teleport to surface / open shop
+  player.x = WORLD_W/2;
+  player.y = SURFACE_Y - 20;
+  player.vx = 0; player.vy = 0;
+  player.oxygen = getMaxOxygen();
+  player.shieldActive = !!save.skills.shield;
+  o2WarnPlayed = false;
+  openShop();
+  AudioSys.warn();
+}
+
+// === SHOP SYSTEM ===
+function openShop() {
+  gameState = 'shop';
+  renderShopUI();
+}
+
+function renderShopUI() {
+  const el = document.getElementById('shopOverlay');
+  el.classList.remove('hidden');
+  const treasureBonus = save.skills.treasure ? 1.2 : 1;
+
+  let html = `<h2>商店 - 卖出水母</h2>
+    <div class="currency"><span class="gold">金币: ${save.gold}</span><span class="diamond">钻石: ${save.diamonds}</span></div>
+    <div style="margin:8px 0">背包: ${backpack.length}/${getBackpackSize()}</div>`;
+
+  if(backpack.length === 0) {
+    html += `<p style="margin:20px;opacity:0.6">背包是空的</p>`;
+  } else {
+    html += `<div class="backpack-list">`;
+    // Group by type
+    const groups = {};
+    backpack.forEach((item,idx) => {
+      const k = item.type.name;
+      if(!groups[k]) groups[k] = { type:item.type, count:0, indices:[] };
+      groups[k].count++;
+      groups[k].indices.push(idx);
+    });
+    for(const [name, g] of Object.entries(groups)) {
+      const price = Math.floor(g.type.value * treasureBonus);
+      const totalGold = price * g.count;
+      const dCount = g.indices.filter(()=>Math.random()<g.type.diamondChance).length;
+      html += `<div class="bp-item">
+        <span class="rarity-${g.type.rarity}">${g.type.name} x${g.count}</span>
+        <span class="gold">${totalGold}G${dCount?' + '+dCount+'💎':''}</span>
+        <button class="btn" onclick="sellAll('${name}')">全部卖出</button>
+      </div>`;
+    }
+    html += `</div>`;
+    html += `<button class="btn" style="margin-top:12px;background:rgba(120,40,0,0.7);border-color:#fa0" onclick="sellAllItems()">一键全卖</button>`;
+  }
+
+  html += `<div style="margin-top:15px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+    <button class="btn" onclick="openUpgrades()">升级商店</button>
+    <button class="btn" onclick="openSkillTree()">技能树</button>
+    <button class="btn" onclick="openBackpack()">背包</button>
+    <button class="btn" onclick="closeOverlays();startDive()">继续潜水</button>
+  </div>`;
+  el.innerHTML = html;
+}
+
+function sellAll(typeName) {
+  const treasureBonus = save.skills.treasure ? 1.2 : 1;
+  let goldEarned=0, diamondsEarned=0;
+  for(let i=backpack.length-1;i>=0;i--) {
+    if(backpack[i].type.name===typeName) {
+      goldEarned += Math.floor(backpack[i].type.value * treasureBonus);
+      if(Math.random() < backpack[i].type.diamondChance) diamondsEarned++;
+      backpack.splice(i,1);
+      save.totalSold++;
+    }
+  }
+  save.gold += goldEarned;
+  save.diamonds += diamondsEarned;
+  AudioSys.sell();
+  saveGame();
+  renderShopUI();
+}
+
+function sellAllItems() {
+  const treasureBonus = save.skills.treasure ? 1.2 : 1;
+  let goldEarned=0, diamondsEarned=0;
+  for(const item of backpack) {
+    goldEarned += Math.floor(item.type.value * treasureBonus);
+    if(Math.random() < item.type.diamondChance) diamondsEarned++;
+    save.totalSold++;
+  }
+  save.gold += goldEarned;
+  save.diamonds += diamondsEarned;
+  backpack = [];
+  AudioSys.sell();
+  saveGame();
+  renderShopUI();
+}
+
+// === UPGRADE SYSTEM ===
+function openUpgrades() {
+  gameState = 'upgrade';
+  const el = document.getElementById('upgradeOverlay');
+  el.classList.remove('hidden');
+  document.getElementById('shopOverlay').classList.add('hidden');
+
+  let html = `<h2>升级商店</h2>
+    <div class="currency"><span class="gold">金币: ${save.gold}</span><span class="diamond">钻石: ${save.diamonds}</span></div>
+    <div class="upgrade-grid">`;
+
+  for(const u of UPGRADES) {
+    const lvl = save.upgrades[u.id];
+    const maxed = lvl >= u.maxLvl;
+    const cost = Math.floor(u.baseCost * Math.pow(u.costMul, lvl));
+    const canBuy = !maxed && save.gold >= cost;
+    html += `<div class="card">
+      <div style="font-size:28px">${u.icon}</div>
+      <h3>${u.name}</h3>
+      <p style="font-size:13px;opacity:0.7">${u.desc}</p>
+      <p>等级: ${lvl}/${u.maxLvl}</p>
+      <button class="btn" ${canBuy?'':'disabled'} onclick="buyUpgrade('${u.id}')">
+        ${maxed?'已满级':`${cost} 金币`}
+      </button>
+    </div>`;
+  }
+
+  html += `</div><button class="btn" style="margin-top:15px" onclick="closeUpgrades()">返回</button>`;
+  el.innerHTML = html;
+}
+
+function buyUpgrade(id) {
+  const u = UPGRADES.find(u=>u.id===id);
+  const lvl = save.upgrades[id];
+  if(lvl >= u.maxLvl) return;
+  const cost = Math.floor(u.baseCost * Math.pow(u.costMul, lvl));
+  if(save.gold < cost) return;
+  save.gold -= cost;
+  save.upgrades[id]++;
+  if(id==='oxygen') { player.maxOxygen = getMaxOxygen(); player.oxygen = player.maxOxygen; }
+  AudioSys.buy();
+  AudioSys.levelup();
+  saveGame();
+  openUpgrades();
+}
+
+function closeUpgrades() {
+  document.getElementById('upgradeOverlay').classList.add('hidden');
+  openShop();
+}
+
+// === SKILL TREE ===
+function openSkillTree() {
+  gameState = 'skill';
+  const el = document.getElementById('skillOverlay');
+  el.classList.remove('hidden');
+  document.getElementById('shopOverlay').classList.add('hidden');
+  document.getElementById('upgradeOverlay').classList.add('hidden');
+
+  let html = `<h2>技能树</h2>
+    <div class="currency"><span class="gold">金币: ${save.gold}</span><span class="diamond">钻石: ${save.diamonds}</span></div>
+    <div class="skill-grid">`;
+
+  for(const sk of SKILLS) {
+    const owned = !!save.skills[sk.id];
+    const reqMet = sk.req.every(r => save.skills[r]);
+    const canBuy = !owned && reqMet && save.diamonds >= sk.cost;
+    const cls = owned ? 'unlocked' : (reqMet ? 'available' : '');
+    const reqNames = sk.req.map(r => SKILLS.find(s=>s.id===r)?.name || r).join(', ');
+
+    html += `<div class="skill-node ${cls}">
+      <div style="font-size:28px">${sk.icon}</div>
+      <h3>${sk.name}</h3>
+      <p style="font-size:12px;opacity:0.7">${sk.desc}</p>
+      ${sk.req.length ? `<p style="font-size:11px;color:#888">需要: ${reqNames}</p>` : ''}
+      <button class="btn" ${canBuy?'':'disabled'} onclick="buySkill('${sk.id}')">
+        ${owned?'已解锁':`${sk.cost} 💎`}
+      </button>
+    </div>`;
+  }
+
+  html += `</div><button class="btn" style="margin-top:15px" onclick="closeSkillTree()">返回</button>`;
+  el.innerHTML = html;
+}
+
+function buySkill(id) {
+  const sk = SKILLS.find(s=>s.id===id);
+  if(save.skills[id]) return;
+  if(!sk.req.every(r=>save.skills[r])) return;
+  if(save.diamonds < sk.cost) return;
+  save.diamonds -= sk.cost;
+  save.skills[id] = true;
+  if(id==='shield') player.shieldActive = true;
+  AudioSys.buy();
+  AudioSys.levelup();
+  saveGame();
+  openSkillTree();
+}
+
+function closeSkillTree() {
+  document.getElementById('skillOverlay').classList.add('hidden');
+  openShop();
+}
+
+function openBackpack() {
+  const el = document.getElementById('backpackOverlay');
+  el.classList.remove('hidden');
+  document.getElementById('shopOverlay').classList.add('hidden');
+
+  let html = `<h2>背包 (${backpack.length}/${getBackpackSize()})</h2><div class="backpack-list">`;
+  if(!backpack.length) html += `<p style="opacity:0.6;text-align:center;margin:20px">空的</p>`;
+  const groups = {};
+  backpack.forEach(item => {
+    const k = item.type.name;
+    if(!groups[k]) groups[k]={type:item.type,count:0};
+    groups[k].count++;
+  });
+  for(const [name,g] of Object.entries(groups)) {
+    html += `<div class="bp-item"><span class="rarity-${g.type.rarity}">${name} x${g.count}</span>
+      <span class="gold">单价 ${g.type.value}G</span></div>`;
+  }
+  html += `</div><button class="btn" style="margin-top:15px" onclick="closeBackpack()">返回</button>`;
+  el.innerHTML = html;
+}
+
+function closeBackpack() {
+  document.getElementById('backpackOverlay').classList.add('hidden');
+  openShop();
+}
+
+function closeOverlays() {
+  document.querySelectorAll('.overlay').forEach(el=>el.classList.add('hidden'));
+}
+
+// === SAVE/LOAD ===
+function saveGame() {
+  const data = { save, backpack: backpack.map(b=>({typeName:b.type.name})) };
+  localStorage.setItem('turtleDive_save', JSON.stringify(data));
+}
+
+function loadGame() {
+  try {
+    const raw = localStorage.getItem('turtleDive_save');
+    if(!raw) return false;
+    const data = JSON.parse(raw);
+    save = { ...JSON.parse(JSON.stringify(defaultSave)), ...data.save };
+    // Restore upgrade/skill objects
+    save.upgrades = { ...defaultSave.upgrades, ...data.save.upgrades };
+    save.skills = { ...data.save.skills };
+    backpack = (data.backpack||[]).map(b => {
+      const type = JELLY_TYPES.find(j=>j.name===b.typeName);
+      return type ? { type, caughtAt:0 } : null;
+    }).filter(Boolean);
+    return true;
+  } catch(e) { return false; }
+}
+
+function resetGame() {
+  localStorage.removeItem('turtleDive_save');
+  save = JSON.parse(JSON.stringify(defaultSave));
+  backpack = [];
+}
+
+// === RENDERING ===
+function addFloatingText(x, y, text, color) {
+  floatingTexts.push({ x, y, text, color, life:1.5 });
+}
+
+function updateParticles(dt) {
+  for(let i=particles.length-1;i>=0;i--) {
+    const p = particles[i];
+    p.x+=p.vx; p.y+=p.vy; p.life-=dt; p.vy+=0.5*dt;
+    if(p.life<=0) particles.splice(i,1);
+  }
+  for(let i=floatingTexts.length-1;i>=0;i--) {
+    const f = floatingTexts[i];
+    f.y -= 30*dt; f.life -= dt;
+    if(f.life<=0) floatingTexts.splice(i,1);
+  }
+}
+
+function render() {
+  ctx.clearRect(0,0,W,H);
+
+  // Camera follow player
+  cam.x = player.x - W/2;
+  cam.y = player.y - H/2;
+  cam.x = Math.max(0, Math.min(WORLD_W-W, cam.x));
+  cam.y = Math.max(0, Math.min(WORLD_H-H, cam.y));
+
+  ctx.save();
+  ctx.translate(-cam.x, -cam.y);
+
+  // Background gradient
+  drawBackground();
+  // Decorations behind
+  drawDecorations();
+  // Rocks
+  drawRocks();
+  // Jellies
+  drawJellies();
+  // Bubbles
+  drawBubbles();
+  // Player
+  drawPlayer();
+  // Particles & floating text
+  drawParticles();
+  // Radar overlay
+  if(save.skills.radar) drawRadar();
+
+  ctx.restore();
+
+  // HUD
+  drawHUD();
+  // Minimap
+  drawMinimap();
+}
+
+function drawBackground() {
+  // Sky above surface
+  const skyTop = -cam.y;
+  if(skyTop < H) {
+    const grad = ctx.createLinearGradient(0,0,0,SURFACE_Y);
+    grad.addColorStop(0,'#1a3a5c');
+    grad.addColorStop(1,'#0a2844');
+    ctx.fillStyle = grad;
+    ctx.fillRect(cam.x, 0, W, SURFACE_Y);
+
+    // Water surface line
+    ctx.strokeStyle = 'rgba(100,200,255,0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for(let x=cam.x;x<cam.x+W;x+=5) {
+      ctx.lineTo(x, SURFACE_Y + Math.sin(x*0.02 + gameTime*2)*4);
+    }
+    ctx.stroke();
+  }
+
+  // Water depth zones
+  for(const zone of DEPTH_ZONES) {
+    const zy = zone.minY, zh = zone.maxY - zone.minY;
+    if(zy > cam.y+H || zy+zh < cam.y) continue;
+    const grad = ctx.createLinearGradient(0, zy, 0, zy+zh);
+    grad.addColorStop(0, zone.color);
+    grad.addColorStop(1, zone.color.replace(/[0-9a-f]{2}$/i, m => {
+      const v = Math.max(0, parseInt(m,16)-20);
+      return v.toString(16).padStart(2,'0');
+    }));
+    ctx.fillStyle = grad;
+    ctx.fillRect(cam.x, zy, W, zh);
+  }
+
+  // Light rays from surface
+  ctx.save();
+  ctx.globalAlpha = 0.03;
+  for(let i=0;i<6;i++) {
+    const x = (i*600 + gameTime*20) % WORLD_W;
+    const grad = ctx.createLinearGradient(x, SURFACE_Y, x+100, SURFACE_Y+800);
+    grad.addColorStop(0,'rgba(100,200,255,0.3)');
+    grad.addColorStop(1,'transparent');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(x-20, SURFACE_Y);
+    ctx.lineTo(x+120, SURFACE_Y);
+    ctx.lineTo(x+200, SURFACE_Y+800);
+    ctx.lineTo(x-100, SURFACE_Y+800);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Ambient bubbles
+  ctx.globalAlpha = 0.15;
+  for(let i=0;i<20;i++) {
+    const bx = ((i*347+gameTime*30)%WORLD_W);
+    const by = SURFACE_Y + ((i*541+gameTime*20*(i%3+1))%(WORLD_H-SURFACE_Y));
+    const bs = 2+i%4;
+    ctx.fillStyle = '#88ccff';
+    ctx.beginPath();
+    ctx.arc(bx, WORLD_H-by+SURFACE_Y, bs, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawRocks() {
+  for(const rk of rocks) {
+    if(rk.x > cam.x+W+TILE || rk.x+rk.w < cam.x-TILE) continue;
+    if(rk.y > cam.y+H+TILE || rk.y+rk.h < cam.y-TILE) continue;
+
+    const depthFactor = rk.y / WORLD_H;
+    const r = Math.floor(30 + depthFactor*20);
+    const g = Math.floor(40 + depthFactor*15);
+    const b = Math.floor(50 + depthFactor*30);
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(rk.x, rk.y, rk.w, rk.h);
+
+    // Edge highlight
+    ctx.fillStyle = `rgba(255,255,255,0.05)`;
+    ctx.fillRect(rk.x, rk.y, rk.w, 2);
+    ctx.fillRect(rk.x, rk.y, 2, rk.h);
+  }
+}
+
+function drawDecorations() {
+  for(const d of decorations) {
+    if(d.x > cam.x+W+50 || d.x < cam.x-50) continue;
+    if(d.y > cam.y+H+60 || d.y < cam.y-60) continue;
+    if(d.type === 'seaweed') {
+      const sway = Math.sin(gameTime*1.5 + d.phase)*8;
+      ctx.strokeStyle = d.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y);
+      ctx.quadraticCurveTo(d.x+sway, d.y-d.h/2, d.x+sway*0.5, d.y-d.h);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawJellies() {
+  for(const j of jellies) {
+    if(j.x > cam.x+W+40 || j.x < cam.x-40) continue;
+    if(j.y > cam.y+H+40 || j.y < cam.y-40) continue;
+
+    const t = j.type;
+    const pulse = 1 + Math.sin(j.pulsePhase)*0.15;
+    const sz = t.size * pulse;
+
+    ctx.save();
+    ctx.translate(j.x, j.y);
+
+    // Glow
+    ctx.globalAlpha = 0.25;
+    const grd = ctx.createRadialGradient(0,0,sz*0.5,0,0,sz*2.5);
+    let glowColor = t.color === 'rainbow' ? `hsl(${(gameTime*100)%360},100%,70%)` : t.glow;
+    grd.addColorStop(0, glowColor);
+    grd.addColorStop(1, 'transparent');
+    ctx.fillStyle = grd;
+    ctx.fillRect(-sz*2.5,-sz*2.5,sz*5,sz*5);
+    ctx.globalAlpha = 1;
+
+    // Body
+    let bodyColor = t.color === 'rainbow' ? `hsl(${(gameTime*60+j.phase*50)%360},85%,65%)` : t.color;
+    ctx.fillStyle = bodyColor;
+    ctx.beginPath();
+    // Dome
+    ctx.ellipse(0, -sz*0.2, sz, sz*0.7, 0, Math.PI, 0);
+    ctx.fill();
+    // Tentacles
+    ctx.strokeStyle = bodyColor;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.7;
+    for(let ti=0;ti<5;ti++) {
+      const tx = (ti-2)*sz*0.35;
+      ctx.beginPath();
+      ctx.moveTo(tx, sz*0.3);
+      const wave = Math.sin(j.phase + ti*0.8)*5;
+      ctx.quadraticCurveTo(tx+wave, sz*0.3+sz*0.5, tx+wave*0.5, sz*0.3+sz);
+      ctx.stroke();
+    }
+
+    // Stun flash
+    if(j.stunTime > 0) {
+      ctx.globalAlpha = 0.4;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, sz+4, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // HP bar if damaged
+    if(j.hp < j.maxHp) {
+      ctx.globalAlpha = 0.8;
+      const bw = sz*2;
+      ctx.fillStyle = '#333';
+      ctx.fillRect(-bw/2, -sz-10, bw, 4);
+      ctx.fillStyle = '#44ff44';
+      ctx.fillRect(-bw/2, -sz-10, bw*(j.hp/j.maxHp), 4);
+    }
+
+    ctx.restore();
+  }
+}
+
+function drawBubbles() {
+  for(const b of bubbles) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, b.life*2);
+    ctx.fillStyle = 'rgba(100,200,255,0.4)';
+    ctx.strokeStyle = 'rgba(150,220,255,0.8)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 8, 0, Math.PI*2);
+    ctx.fill();
+    ctx.stroke();
+    // Shine
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.beginPath();
+    ctx.arc(b.x-2, b.y-2, 2, 0, Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawPlayer() {
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.scale(player.facing, 1);
+
+  // Invincibility flash
+  if(player.invincible > 0 && Math.sin(gameTime*20)>0) {
+    ctx.globalAlpha = 0.5;
+  }
+
+  // Shield aura
+  if(player.shieldActive) {
+    ctx.strokeStyle = 'rgba(77,221,238,0.3)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 28, 0, Math.PI*2);
+    ctx.stroke();
+  }
+
+  // Shell
+  const shellGrad = ctx.createRadialGradient(-2,-4,2, 0,0,16);
+  shellGrad.addColorStop(0,'#5a8a4a');
+  shellGrad.addColorStop(0.6,'#3d6b30');
+  shellGrad.addColorStop(1,'#2a4d20');
+  ctx.fillStyle = shellGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 16, 13, 0, 0, Math.PI*2);
+  ctx.fill();
+  ctx.strokeStyle = '#2a4d20';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Shell pattern
+  ctx.strokeStyle = 'rgba(42,77,32,0.5)';
+  ctx.lineWidth = 1;
+  for(let i=-2;i<=2;i++) {
+    ctx.beginPath();
+    ctx.moveTo(i*5, -10);
+    ctx.lineTo(i*5, 10);
+    ctx.stroke();
+  }
+
+  // Head
+  ctx.fillStyle = '#6aaa4a';
+  ctx.beginPath();
+  ctx.ellipse(14, -2, 7, 6, 0, 0, Math.PI*2);
+  ctx.fill();
+  // Eye
+  ctx.fillStyle = '#111';
+  ctx.beginPath();
+  ctx.arc(17, -4, 2, 0, Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(17.5, -4.5, 0.8, 0, Math.PI*2);
+  ctx.fill();
+
+  // Flippers (animated)
+  const flipAngle = Math.sin(player.swimPhase)*0.4;
+  ctx.fillStyle = '#5a9a3a';
+  // Front flippers
+  ctx.save();
+  ctx.translate(8, 10);
+  ctx.rotate(flipAngle);
+  ctx.fillRect(-2, 0, 5, 10);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(8, -10);
+  ctx.rotate(-flipAngle);
+  ctx.fillRect(-2, -10, 5, 10);
+  ctx.restore();
+  // Back flippers
+  ctx.save();
+  ctx.translate(-10, 8);
+  ctx.rotate(-flipAngle*0.7);
+  ctx.fillRect(-2, 0, 4, 8);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(-10, -8);
+  ctx.rotate(flipAngle*0.7);
+  ctx.fillRect(-2, -8, 4, 8);
+  ctx.restore();
+
+  // Tail
+  ctx.fillStyle = '#5a9a3a';
+  ctx.beginPath();
+  ctx.moveTo(-16, 0);
+  ctx.lineTo(-22, -3);
+  ctx.lineTo(-22, 3);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawParticles() {
+  for(const p of particles) {
+    ctx.globalAlpha = p.life*2;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x-p.size/2, p.y-p.size/2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+  for(const f of floatingTexts) {
+    ctx.globalAlpha = Math.min(1, f.life);
+    ctx.fillStyle = f.color;
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawRadar() {
+  for(const j of jellies) {
+    if(j.type.rarity==='rare'||j.type.rarity==='epic'||j.type.rarity==='legendary') {
+      const dx=j.x-player.x, dy=j.y-player.y;
+      const dist = Math.sqrt(dx*dx+dy*dy);
+      if(dist > 400 && dist < 1500) {
+        // Arrow pointing toward jelly
+        const angle = Math.atan2(dy,dx);
+        const ax = player.x + Math.cos(angle)*120;
+        const ay = player.y + Math.sin(angle)*120;
+        ctx.save();
+        ctx.translate(ax,ay);
+        ctx.rotate(angle);
+        ctx.fillStyle = j.type.color==='rainbow'?'#fff':j.type.color;
+        ctx.globalAlpha = 0.6+Math.sin(gameTime*4)*0.3;
+        ctx.beginPath();
+        ctx.moveTo(10,0);
+        ctx.lineTo(-5,-5);
+        ctx.lineTo(-5,5);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+}
+
+function drawHUD() {
+  const hud = document.getElementById('hud');
+  const depthM = Math.max(0, Math.floor((player.y - SURFACE_Y)/10));
+  const zone = DEPTH_ZONES.find(z=>player.y>=z.minY&&player.y<z.maxY) || DEPTH_ZONES[0];
+  const o2Pct = Math.max(0, (player.oxygen/player.maxOxygen)*100);
+  const o2Color = o2Pct < 25 ? '#ff4444' : o2Pct < 50 ? '#ffaa00' : '';
+
+  hud.innerHTML = `
+    <div class="hud-left">
+      <div>O₂ <div class="hud-bar"><div class="hud-bar-fill o2-fill" style="width:${o2Pct}%;${o2Color?'background:'+o2Color:''}"></div></div></div>
+      <div>深度: ${depthM}m <span style="color:${zone.color};filter:brightness(2)">${zone.name}</span></div>
+      <div>背包: ${backpack.length}/${getBackpackSize()}</div>
+    </div>
+    <div class="hud-right" style="text-align:right">
+      <div class="gold">金币: ${save.gold}</div>
+      <div class="diamond">钻石: ${save.diamonds}</div>
+      <div style="font-size:12px;opacity:0.5">[E] 商店 | WASD移动 | 鼠标/空格射击</div>
+    </div>
+  `;
+}
+
+function drawMinimap() {
+  const mw=160, mh=120;
+  const mx = W-mw-10, my = H-mh-10;
+  ctx.fillStyle = 'rgba(0,20,40,0.7)';
+  ctx.fillRect(mx,my,mw,mh);
+  ctx.strokeStyle = 'rgba(77,221,238,0.5)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(mx,my,mw,mh);
+
+  const sx = mw/WORLD_W, sy = mh/WORLD_H;
+
+  // Player
+  ctx.fillStyle = '#44ff44';
+  ctx.fillRect(mx+player.x*sx-2, my+player.y*sy-2, 4, 4);
+
+  // Jellies
+  for(const j of jellies) {
+    ctx.fillStyle = j.type.color==='rainbow'?'#fff':j.type.color;
+    ctx.globalAlpha = 0.6;
+    ctx.fillRect(mx+j.x*sx, my+j.y*sy, 2, 2);
+  }
+  ctx.globalAlpha = 1;
+
+  // View rect
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  ctx.strokeRect(mx+cam.x*sx, my+cam.y*sy, W*sx, H*sy);
+
+  // Depth limit
+  const maxY = getMaxDepthY();
+  const ly = my + maxY * sy;
+  if(ly < my+mh) {
+    ctx.strokeStyle = '#ff4444';
+    ctx.setLineDash([3,3]);
+    ctx.beginPath();
+    ctx.moveTo(mx, ly);
+    ctx.lineTo(mx+mw, ly);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+// === GAME LOOP ===
+let lastTime = 0;
+function gameLoop(time) {
+  const dt = Math.min(0.05, (time - lastTime)/1000);
+  lastTime = time;
+  gameTime += dt;
+
+  if(gameState === 'playing') {
+    updatePlayer(dt);
+    updateOxygen(dt);
+    updateBubbles(dt);
+    updateJellies(dt);
+    updateParticles(dt);
+
+    // E key to open shop (only near surface)
+    if(keys['e'] && player.y < SURFACE_Y + 100) {
+      keys['e'] = false;
+      openShop();
+    }
+
+    render();
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+// === INIT ===
+function startDive() {
+  gameState = 'playing';
+  closeOverlays();
+  AudioSys.dive();
+  saveGame();
+}
+
+function initGame(fresh) {
+  if(!fresh && loadGame()) {
+    // Loaded save
+  } else {
+    save = JSON.parse(JSON.stringify(defaultSave));
+    backpack = [];
+  }
+  generateTerrain();
+  player = createPlayer();
+  jellies = [];
+  bubbles = [];
+  particles = [];
+  floatingTexts = [];
+
+  // Pre-spawn some jellies
+  for(let i=0;i<20;i++) {
+    const j = spawnJelly();
+    if(j) jellies.push(j);
+  }
+}
+
+// Start screen
+function showStartScreen() {
+  const el = document.getElementById('startScreen');
+  const hasSave = !!localStorage.getItem('turtleDive_save');
+  el.innerHTML = `
+    <div class="start-title">龟龟潜海记</div>
+    <div class="start-sub">控制小乌龟在深海中探险，捕捉珍稀水母！</div>
+    <div style="display:flex;gap:15px;flex-wrap:wrap;justify-content:center">
+      ${hasSave ? `<button class="btn" onclick="startWithSave()" style="font-size:18px;padding:12px 30px">继续游戏</button>` : ''}
+      <button class="btn" onclick="startNew()" style="font-size:18px;padding:12px 30px">${hasSave?'新游戏':'开始游戏'}</button>
+    </div>
+    <div style="margin-top:30px;opacity:0.5;font-size:13px;max-width:500px;text-align:center;line-height:1.8">
+      WASD / 方向键：移动 | 鼠标点击 / 空格：射泡泡<br>
+      E：打开商店（水面附近）| 捕捉水母 → 卖钱 → 升级<br>
+      小心氧气耗尽！越深消耗越快
+    </div>
+  `;
+}
+
+function startWithSave() {
+  AudioSys.init();
+  initGame(false);
+  gameState = 'playing';
+  closeOverlays();
+  requestAnimationFrame(gameLoop);
+}
+
+function startNew() {
+  AudioSys.init();
+  resetGame();
+  initGame(true);
+  gameState = 'playing';
+  closeOverlays();
+  requestAnimationFrame(gameLoop);
+}
+
+// Auto-save every 30s
+setInterval(() => { if(gameState==='playing') saveGame(); }, 30000);
+
+showStartScreen();
+</script>
+</body>
+</html>

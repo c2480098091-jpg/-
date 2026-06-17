@@ -1,0 +1,83 @@
+<view class="container">
+  <!-- 加载状态 -->
+  <view wx:if="{{loading}}" class="loading">
+    <icon type="loading" size="20"></icon>
+    <text class="text">加载中...</text>
+  </view>
+
+  <!-- 详情内容 -->
+  <view wx:if="{{!loading && species}}">
+    <!-- 图片轮播 -->
+    <swiper class="image-swiper" indicator-dots autoplay circular wx:if="{{speciesImages.length > 0}}">
+      <swiper-item wx:for="{{speciesImages}}" wx:key="*this">
+        <image src="{{item}}" mode="aspectFill" class="swiper-image" bindtap="onPreviewImage" data-url="{{item}}" data-urls="{{speciesImages}}"></image>
+      </swiper-item>
+    </swiper>
+    <!-- 默认图片（当没有图片时） -->
+    <view class="image-placeholder" wx:else>
+      <image src="/images/n1.png" mode="aspectFill" class="placeholder-image"></image>
+    </view>
+
+    <!-- 基本信息 -->
+    <view class="info-card">
+      <view class="name-row">
+        <text class="name-cn">{{species.name_cn}}</text>
+        <view class="protection-tag" wx:if="{{species.protection_level !== 'none'}}">
+          <text class="tag">{{species.protection_level === 'level1' ? '一级' : species.protection_level === 'level2' ? '二级' : '三级'}}保护</text>
+        </view>
+      </view>
+      <text class="name-en">{{species.name_en}}</text>
+      <text class="name-latin">{{species.name_latin}}</text>
+      
+      <view class="meta-row">
+        <text class="label">分类:</text>
+        <text class="value">{{species.category_name}}</text>
+      </view>
+      <view class="meta-row">
+        <text class="label">浏览量:</text>
+        <text class="value">{{species.view_count}}</text>
+      </view>
+    </view>
+
+    <!-- 详细信息 -->
+    <view class="detail-card">
+      <view class="section" wx:if="{{species.description}}">
+        <text class="section-title">📖 物种描述</text>
+        <text class="content">{{species.description}}</text>
+      </view>
+
+      <view class="section" wx:if="{{species.morphology}}">
+        <text class="section-title">🦋 形态特征</text>
+        <text class="content">{{species.morphology}}</text>
+      </view>
+
+      <view class="section" wx:if="{{species.habitat}}">
+        <text class="section-title">🌊 栖息环境</text>
+        <text class="content">{{species.habitat}}</text>
+      </view>
+
+      <view class="section" wx:if="{{species.distribution}}">
+        <text class="section-title">🗺️ 地理分布</text>
+        <text class="content">{{species.distribution}}</text>
+      </view>
+
+      <view class="section" wx:if="{{species.ecology}}">
+        <text class="section-title">🔬 生态习性</text>
+        <text class="content">{{species.ecology}}</text>
+      </view>
+
+      <view class="section" wx:if="{{species.conservation_status}}">
+        <text class="section-title">🛡️ 保护现状</text>
+        <text class="content">{{species.conservation_status}}</text>
+      </view>
+    </view>
+
+    <!-- 操作栏 -->
+    <view class="action-bar">
+      <button class="btn-collect" bindtap="onToggleCollect">
+        {{isCollected ? '⭐ 已收藏' : '☆ 收藏'}}
+      </button>
+      <button class="btn-share" bindtap="onShare">📤 分享</button>
+    </view>
+  </view>
+</view>

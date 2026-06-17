@@ -1,0 +1,221 @@
+.container {
+  min-height: 100vh;
+  background: #f5f7fa;
+  padding-bottom: 120rpx;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 120rpx 0;
+  color: #999;
+}
+
+.loading .text {
+  margin-left: 20rpx;
+}
+
+.cover-image {
+  width: 100%;
+  height: 400rpx;
+}
+
+.header-card {
+  background: #fff;
+  padding: 40rpx 30rpx;
+  margin-bottom: 20rpx;
+}
+
+.article-category {
+  display: inline-block;
+  padding: 4rpx 16rpx;
+  background: #e6f7ff;
+  color: #1890ff;
+  border-radius: 6rpx;
+  font-size: 22rpx;
+  margin-bottom: 20rpx;
+}
+
+.article-title {
+  display: block;
+  font-size: 36rpx;
+  font-weight: bold;
+  color: #333;
+  line-height: 1.5;
+  margin-bottom: 20rpx;
+}
+
+.article-meta {
+  display: flex;
+  gap: 30rpx;
+  font-size: 24rpx;
+  color: #999;
+}
+
+.content-card {
+  background: #fff;
+  padding: 40rpx 30rpx;
+  margin-bottom: 20rpx;
+}
+
+.article-content {
+  font-size: 28rpx;
+  color: #333;
+  line-height: 2;
+}
+
+.article-content /deep/ h1,
+.article-content /deep/ h2,
+.article-content /deep/ h3,
+.article-content /deep/ h4,
+.article-content /deep/ h5,
+.article-content /deep/ h6 {
+  display: block;
+  font-weight: bold;
+  margin: 30rpx 0 20rpx;
+  color: #333;
+}
+
+.article-content /deep/ h1 { font-size: 36rpx; }
+.article-content /deep/ h2 { font-size: 34rpx; }
+.article-content /deep/ h3 { font-size: 32rpx; }
+.article-content /deep/ h4 { font-size: 30rpx; }
+.article-content /deep/ h5 { font-size: 28rpx; }
+.article-content /deep/ h6 { font-size: 26rpx; }
+
+.article-content /deep/ p {
+  display: block;
+  margin-bottom: 20rpx;
+  text-indent: 2em;
+}
+
+.article-content /deep/ img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 20rpx auto;
+  border-radius: 12rpx;
+}
+
+.article-content /deep/ ul,
+.article-content /deep/ ol {
+  display: block;
+  margin: 20rpx 0;
+  padding-left: 40rpx;
+}
+
+.article-content /deep/ li {
+  margin-bottom: 12rpx;
+  line-height: 1.8;
+}
+
+.article-content /deep/ strong {
+  font-weight: bold;
+  color: #333;
+}
+
+.article-content /deep/ em {
+  font-style: italic;
+  color: #666;
+}
+
+.tags-card {
+  background: #fff;
+  padding: 30rpx;
+  margin-bottom: 20rpx;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.tags-card .tag {
+  padding: 8rpx 20rpx;
+  background: #f5f7fa;
+  color: #666;
+  border-radius: 30rpx;
+  font-size: 24rpx;
+}
+
+.related-card {
+  background: #fff;
+  padding: 30rpx;
+  margin-bottom: 20rpx;
+}
+
+.section-title {
+  display: block;
+  font-size: 30rpx;
+  font-weight: bold;
+  color: #333;
+  margin-bottom: 20rpx;
+}
+
+.related-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.related-item {
+  padding: 20rpx;
+  background: #f5f7fa;
+  border-radius: 12rpx;
+}
+
+.related-title {
+  font-size: 26rpx;
+  color: #333;
+}
+
+.action-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #fff;
+  padding: 20rpx 30rpx;
+  display: flex;
+  gap: 20rpx;
+  box-shadow: 0 -4rpx 20rpx rgba(0, 0, 0, 0.1);
+}
+
+.btn-like,
+.btn-collect,
+.btn-share {
+  flex: 1;
+  height: 80rpx;
+  line-height: 80rpx;
+  border-radius: 40rpx;
+  font-size: 26rpx;
+  border: none;
+}
+
+.btn-like {
+  background: linear-gradient(135deg, #ff6b6b 0%, #ee5a5a 100%);
+  color: #fff;
+}
+
+.btn-like:active {
+  opacity: 0.8;
+}
+
+.btn-collect {
+  background: #fff;
+  color: #faad14;
+  border: 2rpx solid #faad14;
+}
+
+.btn-collect:active {
+  background: #fffbe6;
+}
+
+.btn-share {
+  background: #fff;
+  color: #1890ff;
+  border: 2rpx solid #1890ff;
+}
+
+.btn-share:active {
+  background: #e6f7ff;
+}

@@ -1,0 +1,57 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/species/list",
+    "pages/species/detail",
+    "pages/categories/index",
+    "pages/articles/list",
+    "pages/articles/detail",
+    "pages/mine/index",
+    "pages/mine/collection",
+    "pages/mine/history",
+    "pages/mine/achievements",
+    "pages/mine/leaderboard",
+    "pages/search/index"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#1890ff",
+    "navigationBarTitleText": "南海珊瑚礁科普",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#f5f7fa"
+  },
+  "tabBar": {
+    "color": "#999999",
+    "selectedColor": "#1890ff",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "首页",
+        "iconPath": "images/tabbar/home.png",
+        "selectedIconPath": "images/tabbar/home-active.png"
+      },
+      {
+        "pagePath": "pages/species/list",
+        "text": "图谱",
+        "iconPath": "images/tabbar/species.png",
+        "selectedIconPath": "images/tabbar/species-active.png"
+      },
+      {
+        "pagePath": "pages/articles/list",
+        "text": "科普",
+        "iconPath": "images/tabbar/article.png",
+        "selectedIconPath": "images/tabbar/article-active.png"
+      },
+      {
+        "pagePath": "pages/mine/index",
+        "text": "我的",
+        "iconPath": "images/tabbar/mine.png",
+        "selectedIconPath": "images/tabbar/mine-active.png"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

@@ -1,0 +1,130 @@
+.container {
+  min-height: 100vh;
+  background: #f5f7fa;
+}
+
+.user-header {
+  display: flex;
+  align-items: center;
+  padding: 60rpx 30rpx;
+  background: #fff;
+  margin-bottom: 20rpx;
+}
+
+.avatar {
+  width: 120rpx;
+  height: 120rpx;
+  border-radius: 60rpx;
+  margin-right: 24rpx;
+}
+
+.user-info {
+  flex: 1;
+}
+
+.nickname {
+  display: block;
+  font-size: 36rpx;
+  font-weight: bold;
+  color: #333;
+  margin-bottom: 12rpx;
+}
+
+.user-meta {
+  display: flex;
+  gap: 20rpx;
+}
+
+.points {
+  font-size: 24rpx;
+  color: #faad14;
+  background: #fffbe6;
+  padding: 4rpx 16rpx;
+  border-radius: 6rpx;
+}
+
+.login-tip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 100rpx 30rpx;
+  background: #fff;
+  margin-bottom: 20rpx;
+}
+
+.login-tip text {
+  font-size: 28rpx;
+  color: #999;
+  margin-bottom: 30rpx;
+}
+
+.btn-login {
+  width: 300rpx;
+  height: 80rpx;
+  line-height: 80rpx;
+  background: #1890ff;
+  color: #fff;
+  border-radius: 40rpx;
+  font-size: 30rpx;
+  border: none;
+}
+
+.stats-card {
+  display: flex;
+  padding: 40rpx 30rpx;
+  background: #fff;
+  margin-bottom: 20rpx;
+}
+
+.stat-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.stat-value {
+  font-size: 40rpx;
+  font-weight: bold;
+  color: #333;
+  margin-bottom: 12rpx;
+}
+
+.stat-label {
+  font-size: 24rpx;
+  color: #999;
+}
+
+.menu-list {
+  margin-bottom: 20rpx;
+  background: #fff;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 30rpx;
+  border-bottom: 1rpx solid #f0f0f0;
+}
+
+.menu-item:last-child {
+  border-bottom: none;
+}
+
+.menu-left {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  font-size: 28rpx;
+  color: #333;
+}
+
+.icon {
+  font-size: 36rpx;
+}
+
+.arrow {
+  font-size: 40rpx;
+  color: #ccc;
+}
